@@ -10,10 +10,25 @@ var process := -1
 static func engine_path() -> String:
 	return OS.get_environment("MAGE_ENGINE_PATH")
 
+## A built game to try packs in, when no engine checkout is given: MAGE_GAME,
+## or `program` under [game] in an editor.cfg beside the editor's program (a
+## path relative to that folder). An installed editor ships with one.
+static func game_program() -> String:
+	var named := OS.get_environment("MAGE_GAME")
+	if not named.is_empty(): return named
+	var beside := OS.get_executable_path().get_base_dir()
+	var config := ConfigFile.new()
+	if config.load(beside.path_join("editor.cfg")) != OK: return ""
+	named = str(config.get_value("game", "program", ""))
+	return beside.path_join(named) if not named.is_empty() and named.is_relative_path() else named
+
 ## Why the game cannot be started, or nothing.
 static func problem() -> String:
 	var path := engine_path()
-	if path.is_empty(): return "The game is not connected. Start the editor with “run.sh --engine PATH” to try your pack in the game."
+	if path.is_empty():
+		var program := game_program()
+		if program.is_empty(): return "The game is not connected. Start the editor with “run.sh --engine PATH” to try your pack in the game."
+		return "" if FileAccess.file_exists(program) else "The game program was not found: " + program
 	if not FileAccess.file_exists(path.path_join("project.godot")) or not FileAccess.file_exists(path.path_join("ui/main.gd")): return "This engine folder has no game to run: " + path
 	return ""
 
@@ -95,7 +110,8 @@ func arguments(workspace: PackWorkspace, begin: Dictionary, play: String = "", s
 			file.store_string(doc.text)
 	var packs: Array[String] = [working]
 	for reference: String in workspace.pack_paths.slice(1): packs.append(reference)
-	var args: Array[String] = ["--path", engine_path(), "--", "--only-packs"]
+	var args: Array[String] = ["--", "--only-packs"]
+	if not engine_path().is_empty() or game_program().is_empty(): args = ["--path", engine_path(), "--", "--only-packs"]
 	for pack: String in packs: args.append_array(["--packs", pack])
 	args.append_array(["--data", folder.path_join("data")])
 	if begin.has("scenario"): args.append_array(["--scenario", str(begin.scenario)])
@@ -114,7 +130,8 @@ func run(workspace: PackWorkspace, begin: Dictionary, play: String = "", sample:
 	stop()
 	var prepared := arguments(workspace, begin, play, sample)
 	if prepared.has("error"): return prepared.error
-	process = OS.create_process(OS.get_executable_path(), prepared.args)
+	# An engine checkout runs in this same Godot; a built game is its own program.
+	process = OS.create_process(OS.get_executable_path() if not engine_path().is_empty() else game_program(), prepared.args)
 	return "" if process > 0 else "The game could not be started."
 
 func running() -> bool:

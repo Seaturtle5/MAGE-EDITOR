@@ -137,7 +137,8 @@ func _ready() -> void:
 	if not saved_pack.is_empty() and FileAccess.file_exists(saved_pack.path_join("pack.fsc")):
 		_open_target(saved_pack)
 		return
-	var example := ProjectSettings.globalize_path("res://example-pack")
+	# Read where it was packed: inside an exported editor there is no folder on disk.
+	var example := "res://example-pack"
 	if FileAccess.file_exists(example.path_join("pack.fsc")):
 		var working := OS.get_user_data_dir().path_join("packs/example-adventure")
 		if not FileAccess.file_exists(working.path_join("pack.fsc")):
