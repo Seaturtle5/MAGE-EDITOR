@@ -211,6 +211,14 @@ static func move_many(row: Dictionary, blocks: Array[Dictionary], before_line: i
 	if not error.is_empty(): row.doc.text = old
 	return error
 
-## One response line: "* label -- description [if condition] [then leave] [always shown]".
-static func response_line(label: String, description: String, condition: String, leaves: bool, always: bool, extra: String = "") -> String:
-	return "* " + label.strip_edges() + (" -- " + description.strip_edges() if not description.strip_edges().is_empty() else "") + (" [if " + condition + "]" if not condition.is_empty() else "") + (" [then leave]" if leaves else "") + (" [always shown]" if always else "") + extra
+## One response line: "* label -- description [if condition] [then leave] [always shown] [not yet implemented]".
+static func response_line(label: String, description: String, condition: String, leaves: bool, always: bool, extra: String = "", unfinished: bool = false) -> String:
+	return "* " + label.strip_edges() + (" -- " + description.strip_edges() if not description.strip_edges().is_empty() else "") + (" [if " + condition + "]" if not condition.is_empty() else "") + (" [then leave]" if leaves else "") + (" [always shown]" if always else "") + (" [not yet implemented]" if unfinished else "") + extra
+
+## A fight's line with how the creature's own texts play ("" as usual, "quietly",
+## "with its texts") and whether it is met away from home; the creatures, the
+## variant and the number of fights stay as they are.
+static func fight_line(line: String, away: bool, texts: String) -> String:
+	var head := line.strip_edges().trim_suffix(":").strip_edges()
+	for suffix: String in [" quietly", " with its texts", " away from home"]: head = head.trim_suffix(suffix)
+	return head + (" away from home" if away else "") + (" " + texts if not texts.is_empty() else "") + ":"

@@ -559,6 +559,7 @@ func _container(entry: Dictionary, host: VBoxContainer, in_fight: bool) -> void:
 			if not str(node.get("condition", "")).is_empty(): notes.append("Only if " + _lower(BlockCatalog.condition_sentence(str(node.condition), workspace)))
 			if node.get("then_leave", false): notes.append("Then the conversation ends")
 			if node.get("always_shown", false): notes.append("Shown greyed out when it cannot be chosen")
+			if node.get("not_implemented", false): notes.append("Not yet implemented: shown greyed out and never chosen")
 			if not notes.is_empty(): column.add_child(AuthoringLayout.label(" · ".join(notes), 13, true))
 		"branch":
 			var words: String = str(node.get("condition", ""))
@@ -579,7 +580,11 @@ func _container(entry: Dictionary, host: VBoxContainer, in_fight: bool) -> void:
 			flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			bar.add_child(flow)
 			flow.add_child(_plain("Fight"))
-			if node.has("creatures"): flow.add_child(_plain(", ".join(node.creatures.map(func(id: String) -> String: return BlockCatalog.content_label("creature", id, workspace))) + ", one after another"))
+			if node.has("zones"): flow.add_child(_plain("a random creature of " + ", ".join(node.zones.map(func(id: String) -> String: return BlockCatalog.content_label("zone", id, workspace)))))
+			elif node.has("creatures"): flow.add_child(_plain(", ".join(node.creatures.map(func(id: String) -> String: return BlockCatalog.content_label("creature", id, workspace))) + ", one after another"))
+			elif "." in str(node.creature):
+				# `fight picked.creature:` fights the creature a value holds; with none held the story goes on.
+				flow.add_child(_plain("the creature kept in “" + str(node.creature).replace("_", " ") + "”"))
 			else:
 				var creature := SlotControl.make(workspace, {"name": "creature", "kind": "creature", "default": "", "hidden": false, "optional": false}, str(node.creature))
 				creature.picker.disabled = not writable
@@ -589,6 +594,28 @@ func _container(entry: Dictionary, host: VBoxContainer, in_fight: bool) -> void:
 				flow.add_child(creature)
 				if not str(node.get("variant", "")).is_empty(): flow.add_child(_plain("(" + str(node.variant) + ")", true))
 				if node.has("times"): flow.add_child(_plain(str(node.times) + " times in a row", true))
+			# How the creature's own texts play (its encounter, vore offer, trophies, beaten and winning scenes), and where it is met.
+			var texts := OptionButton.new()
+			var ways: Array[String] = ["", "quietly", "with its texts"]
+			texts.add_item("with its own texts")
+			texts.add_item("quietly, without its own texts")
+			texts.add_item("with its texts, also in an event found by exploring")
+			texts.tooltip_text = "Quietly leaves out the creature's encounter, vore offer, trophies and loot and its scenes after the fight; this story tells what happens. In events found by exploring, hunting or scavenging every fight is quiet unless it keeps its texts."
+			texts.select(1 if node.get("quiet", false) else 2 if node.get("texts", false) else 0)
+			texts.disabled = not writable
+			var away := CheckBox.new()
+			away.text = "away from home"
+			away.tooltip_text = "The creature is met away from its usual place; its texts can tell (“fight is away from home”)."
+			away.button_pressed = node.get("away", false)
+			away.disabled = not writable
+			var rewrite := func(label: String) -> void:
+				_perform(label, func() -> String:
+					var line: String = row.doc.lines()[int(entry.line) - 1]
+					return StoryBlocks.set_line(row, entry, StoryBlocks.fight_line(line, away.button_pressed, ways[texts.selected]), snapshot))
+			texts.item_selected.connect(func(_index: int) -> void: rewrite.call("Change how the creature's texts play"))
+			away.toggled.connect(func(_on: bool) -> void: rewrite.call("Change where the creature is met"))
+			flow.add_child(texts)
+			flow.add_child(away)
 		"outcome":
 			var title := _plain(OUTCOMES.get(str(node.label), str(node.label).capitalize()))
 			title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1209,10 +1236,14 @@ func _build_response_dialog() -> void:
 	var always := CheckBox.new()
 	always.text = "Show it greyed out when it cannot be chosen"
 	body.add_child(always)
+	var unfinished := CheckBox.new()
+	unfinished.text = "Not yet implemented: show it greyed out, never chosen"
+	unfinished.tooltip_text = "For a response that leads to something not written yet. The player sees it with “Not yet implemented” under it."
+	body.add_child(unfinished)
 	var error := AuthoringLayout.label("", 14)
 	error.theme_type_variation = "ErrorLabel"
 	body.add_child(error)
-	response_fields = {"label": label, "description": description, "condition": condition, "leaves": leaves, "always": always, "error": error, "text": "", "entry": {}}
+	response_fields = {"label": label, "description": description, "condition": condition, "leaves": leaves, "always": always, "unfinished": unfinished, "error": error, "text": "", "entry": {}}
 	var show := func() -> void:
 		var text: String = response_fields.text
 		condition.text = "Offered only if " + _lower(BlockCatalog.condition_sentence(text, workspace)) if not text.is_empty() else "Always offered."
@@ -1234,7 +1265,7 @@ func _build_response_dialog() -> void:
 		var extra: String = " [number %d to %d]" % [number[0], number[1]] if number is Array else ""
 		var text: String = response_fields.text
 		if not _perform("Change a response", func() -> String:
-			var issue := StoryBlocks.set_line(row, entry, StoryBlocks.response_line(label.text, description.text, text, leaves.button_pressed, always.button_pressed, extra), snapshot)
+			var issue := StoryBlocks.set_line(row, entry, StoryBlocks.response_line(label.text, description.text, text, leaves.button_pressed, always.button_pressed, extra, unfinished.button_pressed), snapshot)
 			return issue if not issue.is_empty() or text.is_empty() else workspace.require_condition(Condition.compile(text))): return
 		response_dialog.hide())
 	label.text_submitted.connect(func(_text: String) -> void: response_dialog.get_ok_button().pressed.emit())
@@ -1248,6 +1279,7 @@ func _edit_response(entry: Dictionary) -> void:
 	response_fields.text = str(node.get("condition", ""))
 	response_fields.leaves.button_pressed = node.get("then_leave", false)
 	response_fields.always.button_pressed = node.get("always_shown", false)
+	response_fields.unfinished.button_pressed = node.get("not_implemented", false)
 	response_fields.error.text = ""
 	response_fields.show.call()
 	AuthoringLayout.popup(response_dialog, Vector2i(560, 380))

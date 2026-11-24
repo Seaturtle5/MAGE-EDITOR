@@ -16,6 +16,7 @@ const SPECS := {
 	"survival_rules/lust descriptions": {"left": "From libido", "left_kind": "number", "right": "Described as", "right_kind": "text", "add": "+ Add a description", "none": "No descriptions yet."},
 	"rest_rules/statuses": {"left": "From tiredness", "left_kind": "number", "right": "Shown as", "right_kind": "text", "add": "+ Add a status", "none": "No statuses yet."},
 	"rest_rules/warnings": {"left": "At tiredness", "left_kind": "number", "right": "The player reads", "right_kind": "text", "add": "+ Add a warning", "none": "No warnings yet."},
+	"status_bar/shows": {"left": "Reading", "left_kind": "word", "right": "Shows", "right_kind": "text", "add": "+ Add a reading", "none": "No readings in the top bar."},
 	"status_bar/details": {"left": "Line", "left_kind": "word", "right": "Shows", "right_kind": "text", "add": "+ Add a line", "none": "No lines yet."},
 	"creation_rules/feats": {"left": "Group", "left_kind": "word", "right": "Feat given", "right_kind": "feat", "add": "+ Add a feat", "none": "No feats given at the start."},
 	"location/instead of": {"left": "Instead of", "left_kind": "word", "right": "The player reads", "right_kind": "text", "add": "+ Add a refusal", "none": "Nothing is refused here.", "words": ["explore", "scavenge", "rest", "wait", "hunt"]},
@@ -140,7 +141,8 @@ func _part(index: int, side: int, kind: String) -> Control:
 		words.gui_input.connect(func(input: InputEvent) -> void:
 			if writable and input is InputEventMouseButton and input.pressed and input.button_index == MOUSE_BUTTON_LEFT: _ask(index))
 		return words
-	if kind in PackWorkspace.types():
+	# "text" here is words to type, not the content type of kept texts.
+	if kind in PackWorkspace.types() and kind != "text":
 		var picker := PickerButton.new()
 		picker.placeholder = "Choose…"
 		picker.workspace = workspace
@@ -220,5 +222,5 @@ func _build() -> void:
 				var words: Array = spec.get("words", [])
 				var used: Array = _rows.map(func(pair: Array) -> String: return pair[0])
 				var free: Array = words.filter(func(word: String) -> bool: return word not in used)
-				add(str(free[0]) if not free.is_empty() else ("" if spec.left_kind in PackWorkspace.types() else "name"), "50" if spec.right_kind == "number" else "" if spec.right_kind in PackWorkspace.types() else "Write the words here."))
+				add(str(free[0]) if not free.is_empty() else ("" if spec.left_kind in PackWorkspace.types() else "name"), "50" if spec.right_kind == "number" else "" if spec.right_kind in PackWorkspace.types() and spec.right_kind != "text" else "Write the words here."))
 		add_child(more)

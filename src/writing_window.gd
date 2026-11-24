@@ -215,6 +215,7 @@ func _build_toolbar() -> void:
 	var insert: Array = [
 		["The player's name", func() -> void: put("[name of player]")],
 		["A character's name…", func() -> void: _pick_who("name")],
+		["The name of the place the player is at", func() -> void: put("[name of here]")],
 		[],
 		["He / she / they, for a character…", func() -> void: _pick_who("he")],
 		["Him / her / them…", func() -> void: _pick_who("him")],

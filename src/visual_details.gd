@@ -11,11 +11,12 @@ const REFERENCES := {
 	"form": ["form"], "purified": ["item"], "image": ["image"], "logo": ["image"], "background": ["image"],
 	"run by": ["character"], "found in": ["zone"], "items": ["item"], "at": ["location"],
 	"trades for": ["item"], "generic": ["event"], "leads to zone": ["zone"], "milk item": ["item"], "cum item": ["item"],
-	"cross infection": ["form"], "heat": ["heat"], "loading": ["image"], "condition": ["condition"], "sire anal tag": ["tag"]
+	"cross infection": ["form"], "heat": ["heat"], "loading": ["image"], "condition": ["condition"], "sire anal tag": ["tag"],
+	"fast travel zone": ["zone"]
 }
 const PRIMARY_FIELDS := ["name", "description", "pronouns", "image", "lives at", "found by", "repeat", "requires", "chance", "cooldown", "priority", "category", "weight", "level", "hp", "damage", "zone", "start"]
 const SWITCH_FIELDS := {
-	"item": ["consumed", "keep", "in combat", "plural"],
+	"item": ["consumed", "keep", "in combat", "plural", "worn by use"],
 	"creature": ["unique", "group", "infectious", "research bypass", "magic", "seduction immune", "name known"],
 	"event": ["active", "replaces trip"],
 	"menu": ["pause after each"],
@@ -25,7 +26,9 @@ const SWITCH_FIELDS := {
 	"heat": ["female", "mpreg"],
 	"interest": ["default"],
 	"form": ["sex by preference"],
-	"location": ["microwave"]
+	"location": ["microwave"],
+	"command": ["debug"],
+	"hunt_rules": ["by name"]
 }
 const CHOICE_FIELDS := {
 	"event": {"repeat": ["once", "until resolved", "always"]},
@@ -51,7 +54,7 @@ const NUMBER_FIELDS := {
 	"scavenge_rules": ["target"],
 	"survival_rules": ["starving hint at", "journal hint below", "anticipation within", "rescue after"],
 	"pregnancy_rules": ["most children"],
-	"combat_rules": ["unarmed damage"],
+	"combat_rules": ["unarmed damage", "passing floor"],
 	"heat": ["cycle", "duration"],
 	"rest_rules": ["duration", "fresh below", "fresh fatigue", "exhausted recovery", "hammock fresh fatigue", "hammock recovery", "collapse at", "collapse fatigue", "collapse turns"],
 	"ending": ["priority"],
@@ -63,7 +66,8 @@ const FORMULA_FIELDS := {
 	"captivity": ["escape at"],
 	"companion_rules": ["party size", "companion xp", "player xp cost", "level up at", "damage every", "dexterity every", "hit bonus"],
 	"vore_rules": ["vore chance", "vore chance out of", "unbirth chance", "unbirth chance out of", "absorb above"],
-	"hunt_rules": ["target weight"],
+	"hunt_rules": ["target weight", "event level limit", "explored event level limit", "search bonus", "search target"],
+	"survival_rules": ["morale limit"],
 	"level_rules": ["xp needed"],
 	"combat_rules": ["level limit", "hump lust"]
 }
@@ -75,7 +79,8 @@ const CHANCE_FIELDS := {
 	"heat_rules": ["intense lengthens", "intense quickens"],
 	"pregnancy_rules": ["odds", "self odds", "sire odds", "albino", "melanism"],
 	"rest_rules": ["interruption chance"],
-	"scavenge_rules": ["generic chance"]
+	"scavenge_rules": ["generic chance"],
+	"hunt_rules": ["kindred chance"]
 }
 ## Spans written "N to M" (a number of turns somewhere between the two).
 const RANGE_FIELDS := {
@@ -85,7 +90,9 @@ const RANGE_FIELDS := {
 ## Words the player reads, written in a roomy text box (with markup).
 const MESSAGE_FIELDS := {
 	"collection": ["empty", "gained", "lost"],
-	"combat_rules": ["unarmed attack", "player hits", "flee", "flee fails"],
+	"combat_rules": ["unarmed attack", "player hits", "flee", "flee fails", "player seduces", "seduce fails", "seduce immune", "seduce gives up", "throw", "surprise", "surprise spotted", "first shot", "weapon examined"],
+	"hunt_rules": ["explore fight", "explored place", "explored event", "safe travel", "tracks", "searching", "place found", "event found", "place not found", "event not found", "search fight", "nothing found", "wrong time", "wrong area", "creature banned", "place hidden", "place unreachable", "search failed", "event elsewhere", "event too hard", "event resolved", "event not ready", "event inactive"],
+	"infection_rules": ["ask", "refused"],
 	"notes_rules": ["missing", "write", "browse", "none", "date", "crossed out", "torn out"],
 	"pack": ["start notice", "start notice title"],
 	"scavenge_rules": ["found", "failure", "only at"],
@@ -94,17 +101,17 @@ const MESSAGE_FIELDS := {
 }
 ## One word that groups or names a kind; the words other content uses are offered beside the box.
 const WORD_FIELDS := {
-	"feat": ["group"], "interest": ["group"], "ending": ["type"], "creature": ["special"],
+	"feat": ["group", "rest"], "interest": ["group"], "ending": ["type"], "creature": ["special"],
 	"item": ["rest", "icon"], "location": ["rest"], "collection": ["of"], "pack": ["feedback webhook", "feedback receiver"], "status_bar": ["start date", "sheet"],
 	"event": ["blocks"], "level": ["default", "from"], "heat_rules": ["default"], "filter": ["group", "from"], "tag": ["group", "from"],
 	"save_import": ["file", "rows", "player row", "nowhere", "ignore", "when missing", "map like", "turn stamps"]
 }
 ## A saved value, chosen from the values the packs declare.
-const VALUE_FIELDS := {"meter": ["value"], "combat_rules": ["auto action"]}
+const VALUE_FIELDS := {"meter": ["value"], "combat_rules": ["auto action"], "feat": ["flag"]}
 ## Two numbers with something between them: a place on the map ("5, 7"), a grid's size ("12 x 12").
 const POINT_FIELDS := {"location": {"map": [", ", "Across", "Down"]}, "region": {"map grid": [" x ", "Wide", "High"]}}
 ## Lists of short words shown as chips; the value names where suggestions come from.
-const CHIP_FIELDS := {"tags": "tag", "gift tags": "tag", "flags": "place_flag", "aliases": "", "outcomes": "", "personalities": "", "genders": "", "meters": "", "menu icons": "", "choices": "", "extra children": "", "currency names": "", "columns": ""}
+const CHIP_FIELDS := {"tags": "tag", "gift tags": "tag", "flags": "place_flag", "aliases": "", "outcomes": "", "personalities": "", "genders": "", "meters": "", "menu icons": "", "choices": "", "extra children": "", "currency names": "", "columns": "", "kindred parts": "body_part"}
 
 var workspace: PackWorkspace
 var row: Dictionary = {}
@@ -799,6 +806,16 @@ func _add_field(key: String, kind: String) -> void:
 				else: _set_value(key, text, not rules.get("inline", false)))
 			body.add_child(table)
 			return
+	if kind == "fields" and GroupRows.has_rows(d.type, key):
+		var held := GroupRows.read(doc, field)
+		if held.ok:
+			var groups := GroupRows.new()
+			groups.configure(held.groups, doc.writable, GroupRows.SPECS[d.type + "/" + key])
+			groups.edited.connect(func(text: String) -> void:
+				if text.is_empty(): _clear_nested(key)
+				else: _set_value(key, text, true))
+			body.add_child(groups)
+			return
 	if key in VALUE_FIELDS.get(d.type, []) and (field == null or field.children.is_empty()):
 		var held := SlotControl.make(workspace, {"name": key, "kind": "value", "default": "", "hidden": false, "optional": false}, value)
 		held.picker.disabled = not doc.writable
@@ -1065,6 +1082,8 @@ func _add_reference_field(key: String, several: bool, value: String) -> void:
 
 const MOMENT_WORDS := {"each turn": "Every turn", "day starts": "When day starts", "night starts": "When night starts", "captivity starts": "When a captivity starts", "captivity round": "Each round of a captivity", "after sex": "After sex", "player hits": "When the player hits in a fight", "after resting": "After resting", "instead of resting": "Instead of resting", "game starts": "When the game starts", "while travelling": "While travelling", "instead of talking to ": "Instead of talking to…", "instead of sex with ": "Instead of sex with…", "after using ": "After using the item…",
 	"infection": "Whenever the player is infected", "player's turn": "At the player's turn in a fight", "after import": "After earlier progress is imported", "arriving": "When the player arrives at a place", "hunting": "When the player hunts for a creature",
+	"resting": "When a rest goes ahead (before its healing)", "instead of birth": "Instead of the birth", "instead of child": "Instead of each child's arrival", "after birth": "After a birth",
+	"instead of defeated": "Instead of a beaten creature's scene", "using an item": "When any item is used (before its text)", "after using an item": "After any item is used",
 	"after taking trophy ": "After taking the trophy…", "after picking up ": "After picking up the item…", "instead of using ": "Instead of using the item…", "before picking up ": "Before picking up the item…"}
 
 ## When a hook runs: one of the engine's moments, some about one character or item.

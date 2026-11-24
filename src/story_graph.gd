@@ -312,7 +312,7 @@ static func set_choice_text(row: Dictionary, option: Dictionary, value: String) 
 	var desc := body.find(" -- ")
 	if desc >= 0:
 		suffix_start = desc
-	var tag := RegEx.create_from_string("\\s+\\[(?:if |then leave|always shown|number )").search(body)
+	var tag := RegEx.create_from_string("\\s+\\[(?:if |then leave|always shown|not yet implemented|number )").search(body)
 	if tag != null:
 		suffix_start = mini(suffix_start, tag.get_start())
 	_replace_line(lines, index, prefix + value + body.substr(suffix_start))
@@ -805,7 +805,7 @@ static func set_choice_description(row: Dictionary, option: Dictionary, value: S
 		return "This response has changed; reopen it and try again."
 	var body := raw.substr(star + 1).strip_edges(true, false)
 	var prefix := raw.left(raw.length() - body.length())
-	var tags := RegEx.create_from_string("\\s+\\[(?:if |then leave|always shown|number )").search(body)
+	var tags := RegEx.create_from_string("\\s+\\[(?:if |then leave|always shown|not yet implemented|number )").search(body)
 	var suffix := body.substr(tags.get_start()) if tags != null else ""
 	var result := prefix + str(option.label) + (" -- " + value if not value.is_empty() else "") + suffix
 	_replace_line(lines, index, result)

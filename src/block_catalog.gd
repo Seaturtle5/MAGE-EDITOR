@@ -62,6 +62,7 @@ const CHOICES := {
 
 ## Suggestions for open words. The engine accepts any word here.
 const WORDS := {
+	"body_part": BodySystem.PARTS,
 	"direction": ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest", "up", "down", "inside", "outside"],
 	"act": ["vaginal", "anal", "oral_cock", "oral_pussy", "vaginal_toy", "anal_toy", "oral_toy", "stroking", "facial", "frottage", "grinding", "spanking", "other"],
 	"stat": ["humanity", "libido", "morale", "score", "xp", "hunger", "thirst", "hp", "strength", "dexterity", "stamina", "charisma", "intelligence", "perception"],
@@ -124,12 +125,13 @@ const ACTIONS := [
 	["lock.lock", "Places", "Lock {door}", "lock {door:door}", "lock door close key"],
 	["change_exit", "Places", "The {direction} exit of {place} now leads to {to}", "change {direction:word.direction} exit of {place:location} to {to:location}", "exit path change map connect block"],
 	["continue_moving", "Places", "The player walks on (continue the move)", "continue moving", "leaving continue moving walk on", "leaving", "In an event found when leaving a place: let the player leave after all."],
+	["move.player", "People", "{who} goes along with the player", "move {who:who} to player", "move follow along with player accompany join go", "", "From now on the character is wherever the player is, to talk to and look at, until it is moved elsewhere."],
 	["move", "People", "Move {who} to {place}", "move {who:who} to {place:location}", "move person character place send"],
 	["lives_at", "People", "{who} now lives at {place}", "{who:character} lives at {place:location}", "home lives move house character"],
 	# People.
 	["trait.add", "People", "{who} gains the trait {trait}", "{who:who} trait + {trait:word.trait}", "trait add personality mark character"],
 	["trait.remove", "People", "{who} loses the trait {trait}", "{who:who} trait - {trait:word.trait}", "trait remove character"],
-	["feat.add", "People", "The player gains the feat {feat}", "feat + {feat:feat}", "feat grant gain perk ability"],
+	["feat.add", "People", "The player gains the feat {feat}", "feat + {feat:feat}", "feat grant gain perk ability", "", "The feat's “gained” story plays, as for a feat chosen at a level-up; quietly only adds the feat."],
 	["feat.remove", "People", "The player loses the feat {feat}", "feat - {feat:feat}", "feat remove lose perk"],
 	["choose_feat", "People", "The player chooses a feat from {group}", "choose feat {group:word.feat_group}", "feat choose pick perk"],
 	["character_image", "People", "{who}'s picture becomes {image}", "character {who:character} image {image:image}", "portrait picture image change character"],
@@ -152,6 +154,7 @@ const ACTIONS := [
 	["survival.eat", "Health", "Restore hunger by {amount}", "eat {amount:amount=10}", "food eat hunger feed"],
 	["survival.drink", "Health", "Restore thirst by {amount}", "drink {amount:amount=10}", "drink thirst water"],
 	["condition", "Health", "Apply {condition} for {turns} {unit}", "condition {condition:condition} for {turns:int=3} {unit:turns|turn|hours|hour}", "condition bonus buff effect temporary duration"],
+	["end_condition", "Health", "End the condition {condition} now", "end condition {condition:condition}", "condition end stop remove cure buff", "", "Ends a condition at once and takes back what it gave while active; its ending story plays unless quietly."],
 	["meter.add", "Health", "The meter {meter} goes up by {amount}", "meter {meter:meter} + {amount:amount=1}", "meter raise gauge"],
 	["meter.sub", "Health", "The meter {meter} goes down by {amount}", "meter {meter:meter} - {amount:amount=1}", "meter lower gauge"],
 	["resize", "Body", "Resize the player to size {size}", "resize to {size:1|2|3|4|5}", "size scale grow shrink resize"],
@@ -167,10 +170,10 @@ const ACTIONS := [
 	# Body.
 	["infect_part", "Body", "Spread the form of the player's {part}", "infect with player {part:@infect_part}", "infect spread own form part"],
 	["infect_picked", "Body", "Mutate toward the picked creature[ ({keep})]", "infect picked creature[ {keep:?keeping sex}]", "infect mutate picked random creature"],
-	["pick", "Body", "Pick a random creature[ tagged {tag}][ {where}][, favoring {favoring}]", "pick random creature[ tagged {tag:word.tag}][ {where:nearby or outside|nearby|anywhere}][ favoring {favoring:ids.creature}]", "pick random creature choose"],
+	["pick", "Body", "Pick a random [{infectious} ]creature[ tagged {tag}][ {where}][, favoring {favoring}][ ({meeting})]", "pick random [{infectious:?infectious} ]creature[ tagged {tag:word.tag}][ {where:nearby or outside|nearby|anywhere}][ favoring {favoring:ids.creature}][ {meeting:?as a meeting}]", "pick random creature choose infectious meeting", "", "Any creature of the zone, of any level and time of day; “infectious” leaves out creatures that never infect; “as a meeting” picks as a random meeting does (its level limit, time of day and kindred)."],
 	["pick.zone", "Body", "Pick a random creature[ tagged {tag}] found in {zone}[, favoring {favoring}]", "pick random creature[ tagged {tag:word.tag}] in {zone:zone}[ favoring {favoring:ids.creature}]", "pick random creature area zone"],
-	["infect", "Body", "Mutate toward {form}[, {times} times][ ({keep})]", "infect {form:form}[ {times:amount} {_s:times|time}][ {keep:?keeping sex}]", "mutate infect transform body form change", "", "One step of gradual change toward a form."],
-	["infect.held", "Body", "Mutate toward the form kept in {value}[, {times} times][ ({keep})]", "infect {value:value.text}[ {times:amount} {_s:times|time}][ {keep:?keeping sex}]", "mutate infect chosen kept form"],
+	["infect", "Body", "Mutate toward {form}[, {times} times][ ({keep})][ ({anyway})]", "infect {form:form}[ {times:amount} {_s:times|time}][ {keep:?keeping sex}][ {anyway:?even if not infectious}]", "mutate infect transform body form change", "", "One step of gradual change toward a form. A creature that does not infect, or a banned one, changes nothing unless “even if not infectious” is on."],
+	["infect.held", "Body", "Mutate toward the form kept in {value}[, {times} times][ ({keep})][ ({anyway})]", "infect {value:value.text}[ {times:amount} {_s:times|time}][ {keep:?keeping sex}][ {anyway:?even if not infectious}]", "mutate infect chosen kept form"],
 	["transform", "Body", "Transform completely into {form}", "transform into {form:form}", "transform full body form become"],
 	["transform_part", "Body", "The player's {part} becomes {form}", "transform {part:@part} into {form:form}", "transform part head tail skin body"],
 	["transform_part.held", "Body", "The player's {part} becomes the form named in {value}", "transform {part:@part} into {value:value}", "transform part saved form"],
@@ -218,6 +221,7 @@ const ACTIONS := [
 	["fight_result.win", "Fights", "The player wins the fight[ by {how}]", "win fight[ by {how:seduction|fighting}]", "win fight end victory", "fight"],
 	["player_move", "Fights", "The player {move}", "{move:@player_move}", "player attack flee move", "fight"],
 	["infects_as", "Fights", "This fight infects as {creature}", "this fight infects as {creature:creature}", "fight infection strain", "fight"],
+	["infects_as_part", "Fights", "This fight infects as the creature of the player's {part}", "this fight infects as player {part:@infect_part}", "fight infection strain part body own", "fight", "The strain the player's chosen body part already has decides what this fight, or a meal after it, infects with."],
 	["no_infection", "Fights", "This fight does not infect", "this fight does not infect", "fight no infection safe", "fight"],
 	["no_aftermath", "Fights", "Leave out the beaten creature's scene", "no aftermath", "skip after fight scene defeated aftermath control", "fight", "In the fight rules' story before the aftermath: the creature's scene after its defeat does not play."],
 	# Lists, companions, moments, collections and gear in play.
@@ -253,7 +257,7 @@ const ACTIONS := [
 	["rest", "Health", "The player rests: healing and sleep, no time passes", "rest", "rest sleep heal bed nap", "", "The Rest button's healing and sleep, from a story. Add \"turns pass\" if time should go by."],
 	["pick_event", "Events", "Pick a random event tagged {tag} that could be found now", "pick random event tagged {tag:word.tag}", "random event pick tagged dream kind", "", "The picked event is kept; \"An event is picked\" checks it, and playing the picked event plays it here."],
 	["resolve_tagged", "Events", "Finish every event tagged {tag}", "resolve every event tagged {tag:word.tag}", "finish resolve all events tagged"],
-	["discover_flagged", "Places", "Discover every place flagged {flag}", "discover every place flagged {flag:phrase.place_flag}", "discover reveal all places flagged map"],
+	["discover_flagged", "Places", "Discover every place flagged {flag}[ but not {without}]", "discover every place flagged {flag:phrase.place_flag}[ but not {without:phrase.place_flag}]", "discover reveal all places flagged map"],
 	["world:event_zones", "Events", "The event {event} is now found in {zones}", "event {event:event} found in {zones:ids.zone}", "event area zone move found elsewhere"],
 	["world:event_level", "Events", "The event {event}'s level {how} {amount}", "event {event:event} level {how:@set_how} {amount:amount=1}", "event level harder later"],
 	["world:character_name.default", "People", "{who} gets their own name back", "character {who:character} name default", "character name back original"],
@@ -737,7 +741,12 @@ static func value_label(path: String, workspace: PackWorkspace = null) -> String
 	var owner := path.get_slice(".", 0)
 	var key := path.substr(owner.length() + 1).replace("_", " ").replace(".", " ")
 	if owner == "player": return "the player's " + key
-	if owner in ["event", "child", "fights", "picked", "enemy", "here", "quest"]: return ("the " if owner != "here" else "") + owner.replace("here", "this place's") + ("'s " if owner != "here" else " ") + key
+	if owner == "picked": return "the picked " + key
+	# Values the game itself keeps, named by what they are about.
+	var game_owners := {"check": "the last check's", "rescue": "the rescue's", "game": "the game's", "fight": "this fight's", "examined": "the examined weapon's",
+		"extend": "the extension's", "hunt": "the hunt's", "use": "the item use's", "vore": "the meal's", "shop": "the trade's"}
+	if game_owners.has(owner) and (workspace == null or workspace.rows_with_id(owner).is_empty()): return str(game_owners[owner]) + " " + key
+	if owner in ["event", "child", "fights", "enemy", "here", "quest"]: return ("the " if owner != "here" else "") + owner.replace("here", "this place's") + ("'s " if owner != "here" else " ") + key
 	return content_label("", owner, workspace) + "'s " + key
 
 static func amount_label(value: String, workspace: PackWorkspace = null) -> String:

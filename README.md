@@ -224,6 +224,7 @@ Every drag has a menu or a key that does the same.
 
 - There is no installer: the editor is started from a checkout with Godot and Python, as described above. It has been run on Linux only.
 - A few number fields of the game's rules take a calculation as a short typed formula, and the roles and change texts of saved values cannot be changed.
+- The values the game keeps by itself (the turn, the last check's roll, the item being used, a first visit to a place …) are typed by name; the value picker lists your saved values and the player's.
 - In the writing window, variations and conditional words are written as marked text, not as panels; there is no spell check.
 - The map does not set a region's travel order or map grid; a door that leads into an area is set in the door's details. Exits that stories make in play are placed by the game's layout but not drawn as paths.
 - The board draws the flow of one story at a time; a part of the flow is changed in the side editor, not on the board.
