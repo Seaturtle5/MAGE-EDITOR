@@ -1,0 +1,26 @@
+// title: A fight ability from a body
+// about: A fight button for players whose body has changed: claws for a whole margay, a tail swipe for anyone with the tail.
+// kind: form
+// order: 14
+// opens: fight actions
+// next: Players with that body now have the button in every fight. Try it with ▶ Play.
+// step: Who gets it
+// question: form|Which body form?|form||Players whose body has this form get the ability.
+// question: part|How much of the body must have it?|choice:the whole body,head,arms,legs,tail,torso|the whole body|
+// step: The ability
+// question: name|What the fight button says|name|Rake with claws|
+// question: tooltip|A short note shown when the pointer rests on it (optional)|name?||
+// question: text|What the player reads when using it|prose|You rake it with your claws.
+// step: What it does
+// question: does|What does it do?|choice:hurts the enemy,heals the player,weakens the enemy's blows,only starts a lasting effect|hurts the enemy|
+// question: amount|By how much?|number|10|Health taken or given back, or the damage taken off each of the enemy's blows for the rest of the fight.
+// question: often|How often can it be used?|choice:as often as wanted,once a fight,three times a fight,every 3 rounds|as often as wanted|A used-up ability stays on screen, greyed out, with what is left.
+// step: A lasting effect (optional)
+// question: effect|Also start a lasting effect|condition?||A burn, a stun or a boost made with the task “A lasting effect in fights”. Leave empty for none.
+// question: on|On whom?|choice:the enemy,the player|the enemy|
+// question: rounds|For how many rounds?|number|3|
+== extend combat_rules flexible_survival
+fight actions:
+    * {{name}}{{button_note}}{{limit_tag}} [if {{body_condition}}]
+        {{text}}
+        {{ability_effect}}

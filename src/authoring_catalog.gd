@@ -3,7 +3,8 @@ extends RefCounted
 ## Author-facing guidance over the shared schema and effect compiler.
 
 const HELP := {
-	"while active": ["Temporary bonuses", "Attribute changes that last while a condition is active, then reverse automatically.", "Story rules"],
+	"while active": ["Temporary bonuses", "Attribute changes that last while a condition is active, then reverse automatically. In a fight they may also change the enemy's numbers or the player's fight bonuses.", "Story rules"],
+	"skips turn": ["Skips turn", "While it lasts fight rounds, whoever has it loses each of their turns: a stunned enemy does not attack, a stunned player's turn passes.", "Story rules"],
 	"name": ["Name", "The name players see.", "Basics"],
 	"description": ["Description", "What players see when examining this content.", "Basics"],
 	"image": ["Picture", "Choose artwork from the loaded packs.", "Basics"],
@@ -64,6 +65,7 @@ const INTERACTIONS := {
 	"on remove": ["When removed", "Runs when the player takes this item off."],
 	"worn each turn": ["While worn", "Runs each turn while this item is worn."],
 	"each turn": ["Every turn", "Runs on each game turn."],
+	"each round": ["Every round in a fight", "Runs at the start of each of its holder's turns while it lasts fight rounds."],
 	"encounter": ["Encounter opening", "Runs when the player meets this creature."],
 	"victory": ["Creature wins", "Runs after this creature defeats the player."],
 	"defeated": ["Creature defeated", "Runs after the player defeats this creature."],
@@ -117,7 +119,9 @@ static func effect_label(text: String) -> String:
 		"move": return "Move " + str(effect.who) + " to " + str(effect.place)
 		"go": return "Take the player to " + str(effect.place)
 		"discover", "forget": return ("Discover place · " if effect.op == "discover" else "Forget place · ") + str(effect.place)
-		"condition": return "Apply condition · " + str(effect.condition) + " for %d turns" % int(effect.turns)
+		"condition":
+			var unit := "rounds" if effect.get("rounds", false) else "turns"
+			return ("Put on the enemy · " if effect.get("enemy", false) else "Apply condition · ") + str(effect.condition) + " for %d %s" % [int(effect.turns), unit]
 		"spend": return "Pass %d turns" % int(effect.turns)
 		"cancel_use": return "Cancel item use"
 	return text

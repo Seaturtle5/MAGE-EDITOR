@@ -560,6 +560,8 @@ func _container(entry: Dictionary, host: VBoxContainer, in_fight: bool) -> void:
 			if node.get("then_leave", false): notes.append("Then the conversation ends")
 			if node.get("always_shown", false): notes.append("Shown greyed out when it cannot be chosen")
 			if node.get("not_implemented", false): notes.append("Not yet implemented: shown greyed out and never chosen")
+			var limit := StoryBlocks.limit_words(int(node.get("uses", 0)), int(node.get("every", 0)))
+			if not limit.is_empty(): notes.append(limit)
 			if not notes.is_empty(): column.add_child(AuthoringLayout.label(" · ".join(notes), 13, true))
 		"branch":
 			var words: String = str(node.get("condition", ""))
@@ -919,6 +921,15 @@ func _open_menu(entry: Dictionary, anchor: Control) -> void:
 	add_child(menu)
 	menu.popup(Rect2i(Vector2i(anchor.get_screen_position()) + Vector2i(0, int(anchor.size.y)), Vector2i.ZERO))
 
+## A choice of a `fight actions:` list itself (not one inside an action's story).
+func _is_fight_action(entry: Dictionary) -> bool:
+	if str(row.get("script_field", "")) != "fight actions": return false
+	# A response's parent is its list of choices; the list of the actions themselves stands at the top.
+	var parent := str(entry.get("parent", ""))
+	for other: Dictionary in entries:
+		if str(other.get("key", "")) == parent: return other.node.kind == "choices" and str(other.get("parent", "")) == ""
+	return parent == ""
+
 func _inside_fight(entry: Dictionary) -> bool:
 	var current := entry
 	while not current.is_empty():
@@ -1240,10 +1251,34 @@ func _build_response_dialog() -> void:
 	unfinished.text = "Not yet implemented: show it greyed out, never chosen"
 	unfinished.tooltip_text = "For a response that leads to something not written yet. The player sees it with “Not yet implemented” under it."
 	body.add_child(unfinished)
+	# A fight action's use limits (only for the choices of a `fight actions:` list).
+	var limits := VBoxContainer.new()
+	body.add_child(limits)
+	limits.add_child(AuthoringLayout.label("How often it can be used in a fight", 14, true))
+	var limit_row := GridContainer.new()
+	limit_row.columns = 2
+	limit_row.add_theme_constant_override("h_separation", 10)
+	limits.add_child(limit_row)
+	var line_label := func(text: String) -> Label:
+		var result := AuthoringLayout.label(text, 14)
+		result.autowrap_mode = TextServer.AUTOWRAP_OFF  # a short line beside its number
+		return result
+	limit_row.add_child(line_label.call("Times per fight (0: no limit)"))
+	var uses := SpinBox.new()
+	uses.min_value = 0
+	uses.max_value = 99
+	uses.tooltip_text = "0: as often as the player likes. Once used up, it is shown greyed out with “(used)”."
+	limit_row.add_child(uses)
+	limit_row.add_child(line_label.call("Usable again after this many rounds (0: every round)"))
+	var every := SpinBox.new()
+	every.min_value = 0
+	every.max_value = 99
+	every.tooltip_text = "0: every round. 3: used in round 1, it can be used again in round 4; meanwhile it shows “(ready in N)”."
+	limit_row.add_child(every)
 	var error := AuthoringLayout.label("", 14)
 	error.theme_type_variation = "ErrorLabel"
 	body.add_child(error)
-	response_fields = {"label": label, "description": description, "condition": condition, "leaves": leaves, "always": always, "unfinished": unfinished, "error": error, "text": "", "entry": {}}
+	response_fields = {"label": label, "description": description, "condition": condition, "leaves": leaves, "always": always, "unfinished": unfinished, "limits": limits, "uses": uses, "every": every, "error": error, "text": "", "entry": {}}
 	var show := func() -> void:
 		var text: String = response_fields.text
 		condition.text = "Offered only if " + _lower(BlockCatalog.condition_sentence(text, workspace)) if not text.is_empty() else "Always offered."
@@ -1263,6 +1298,11 @@ func _build_response_dialog() -> void:
 			return
 		var number: Variant = entry.node.get("number")
 		var extra: String = " [number %d to %d]" % [number[0], number[1]] if number is Array else ""
+		if int(every.value) == 1:
+			error.text = "Choose 2 rounds or more to wait, or 0 to allow it every round."
+			return
+		# Limits are kept as written where they cannot be changed here.
+		extra += StoryBlocks.limit_tags(int(uses.value), int(every.value)) if limits.visible else StoryBlocks.limit_tags(int(entry.node.get("uses", 0)), int(entry.node.get("every", 0)))
 		var text: String = response_fields.text
 		if not _perform("Change a response", func() -> String:
 			var issue := StoryBlocks.set_line(row, entry, StoryBlocks.response_line(label.text, description.text, text, leaves.button_pressed, always.button_pressed, extra, unfinished.button_pressed), snapshot)
@@ -1280,8 +1320,11 @@ func _edit_response(entry: Dictionary) -> void:
 	response_fields.leaves.button_pressed = node.get("then_leave", false)
 	response_fields.always.button_pressed = node.get("always_shown", false)
 	response_fields.unfinished.button_pressed = node.get("not_implemented", false)
+	response_fields.limits.visible = _is_fight_action(entry)
+	response_fields.uses.value = int(node.get("uses", 0))
+	response_fields.every.value = int(node.get("every", 0))
 	response_fields.error.text = ""
 	response_fields.show.call()
-	AuthoringLayout.popup(response_dialog, Vector2i(560, 380))
+	AuthoringLayout.popup(response_dialog, Vector2i(560, 450 if response_fields.limits.visible else 380))
 	response_fields.label.grab_focus()
 	response_fields.label.select_all()

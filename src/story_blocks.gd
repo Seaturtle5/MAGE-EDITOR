@@ -3,7 +3,7 @@ extends RefCounted
 ## Block-level changes to a story's source. Each takes the text snapshot the
 ## author was looking at and refuses to act on anything that changed since.
 
-const FIGHT_FIELDS := ["vore", "hard vore", "unbirth", "attack", "grapple", "escape", "struggle", "defeated", "victory", "attacks", "each round", "before attack", "after attack", "fight starts", "miss", "hump", "pounce", "breath warning", "breath direct", "breath partial", "breath miss", "won", "lost", "before flee", "player damage", "avoid", "enemy damage", "second fight", "companion attack"]
+const FIGHT_FIELDS := ["vore", "hard vore", "unbirth", "attack", "grapple", "escape", "struggle", "defeated", "victory", "attacks", "each round", "before attack", "after attack", "fight starts", "miss", "hump", "pounce", "breath warning", "breath direct", "breath partial", "breath miss", "won", "lost", "before flee", "player damage", "avoid", "enemy damage", "second fight", "companion attack", "fight actions"]
 
 ## What applies where this story runs, for the chooser's filtering.
 static func contexts(row: Dictionary, inside_fight: bool = false) -> Array:
@@ -210,6 +210,19 @@ static func move_many(row: Dictionary, blocks: Array[Dictionary], before_line: i
 	var error := StoryGraph.insert_block(row, target, indent, "\n".join(payload), row.doc.text)
 	if not error.is_empty(): row.doc.text = old
 	return error
+
+## A fight action's use limits as tags: " [once a fight]", " [3 times a fight]", " [every 3 rounds]"; "" without.
+static func limit_tags(uses: int, every: int) -> String:
+	return (" [once a fight]" if uses == 1 else " [%d times a fight]" % uses if uses > 1 else "") + (" [every %d rounds]" % every if every > 1 else "")
+
+## A fight action's use limits in plain words, "" without.
+static func limit_words(uses: int, every: int) -> String:
+	var parts: Array[String] = []
+	if uses == 1: parts.append("Once a fight")
+	elif uses > 1: parts.append("%d times a fight" % uses)
+	if every > 1: parts.append("usable again %d rounds after each use" % every if parts.is_empty() else "again %d rounds after each use" % every)
+	var words := ", ".join(parts)
+	return words.left(1).to_upper() + words.substr(1)
 
 ## One response line: "* label -- description [if condition] [then leave] [always shown] [not yet implemented]".
 static func response_line(label: String, description: String, condition: String, leaves: bool, always: bool, extra: String = "", unfinished: bool = false) -> String:

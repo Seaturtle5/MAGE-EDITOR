@@ -1,0 +1,25 @@
+// title: A fight ability
+// about: A feat that gives whoever has it a new button in fights: a claw strike, a healing gulp, a shout of fire.
+// kind: feat
+// order: 8
+// opens: fight actions
+// next: Next: give the feat to the player in a story (+ Action, “The player gains the feat …”), or let players pick it at a level up. Try it with ▶ Play.
+// step: The ability
+// question: name|Name of the feat|name||Whoever has this feat can use the ability. Afterwards, give the feat in a story or let players pick it when they gain a level.
+// question: button|What the fight button says|name|Rake with claws|
+// question: tooltip|A short note shown when the pointer rests on it (optional)|name?||
+// question: text|What the player reads when using it|prose|You rake it with your claws.
+// step: What it does
+// question: does|What does it do?|choice:hurts the enemy,heals the player,weakens the enemy's blows,only starts a lasting effect|hurts the enemy|
+// question: amount|By how much?|number|10|Health taken or given back, or the damage taken off each of the enemy's blows for the rest of the fight.
+// question: often|How often can it be used?|choice:as often as wanted,once a fight,three times a fight,every 3 rounds|as often as wanted|A used-up ability stays on screen, greyed out, with what is left.
+// step: A lasting effect (optional)
+// question: effect|Also start a lasting effect|condition?||A burn, a stun or a boost made with the task “A lasting effect in fights”. Leave empty for none.
+// question: on|On whom?|choice:the enemy,the player|the enemy|
+// question: rounds|For how many rounds?|number|3|
+== feat {{id}}
+name: {{name}}
+fight actions:
+    * {{button}}{{button_note}}{{limit_tag}}
+        {{text}}
+        {{ability_effect}}

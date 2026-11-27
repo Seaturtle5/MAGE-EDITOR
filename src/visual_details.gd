@@ -21,7 +21,7 @@ const SWITCH_FIELDS := {
 	"event": ["active", "replaces trip"],
 	"menu": ["pause after each"],
 	"captivity": ["pause after each"],
-	"condition": ["blocks rest"],
+	"condition": ["blocks rest", "skips turn"],
 	"shop": ["trades"],
 	"heat": ["female", "mpreg"],
 	"interest": ["default"],
@@ -312,11 +312,18 @@ func _add_bonus_flow() -> void:
 		add_reaction("each turn"))
 	reaction.tooltip_text = "Something that happens on each active turn while this lasts, such as restoring 5 health. It stops when the condition ends; what it restored stays."
 	body.add_child(reaction)
+	# In a fight a condition can last rounds instead, on the player or the enemy.
+	var rounds := AuthoringLayout.choice("Every round in a fight", "When it is put on someone for some rounds of a fight (a burn, a stun, a rage): what happens at the start of each of their turns, such as the enemy losing 5 health.")
+	rounds.disabled = not row.doc.writable and not row.def.fields.has("each round")
+	rounds.pressed.connect(func() -> void:
+		if pending_rows: problem.emit("Apply or discard your bonus edits first."); return
+		story_requested.emit(row, "each round"))
+	body.add_child(rounds)
 	var help := Button.new()
 	help.text = "How do I connect this to my story?"
 	help.toggle_mode = true
 	body.add_child(help)
-	var guidance := AuthoringLayout.label("1. Choose attribute changes and Apply entries.\n2. In a story or item, choose Add action → Temporary conditions. Select this condition and its duration.\n3. Use Add condition → Temporary conditions to unlock a response while it is active.\n\nApplying again extends the duration without stacking bonuses. Creating a condition alone does not start it.\n\nTemporary flat HP bonuses are not supported. Restore health adds HP up to the current maximum; restored health is retained when the condition expires. Stamina changes health using the game’s rules.", 14, true)
+	var guidance := AuthoringLayout.label("1. Choose attribute changes and Apply entries.\n2. In a story or item, choose Add action → Temporary conditions. Select this condition and its duration. In a fight it can last rounds, on the player or (Fights → Put a condition on the enemy) on the enemy; “Skips turn” under Other settings makes it a stun.\n3. Use Add condition → Temporary conditions to unlock a response while it is active.\n\nApplying again extends the duration without stacking bonuses. Creating a condition alone does not start it.\n\nTemporary flat HP bonuses are not supported. Restore health adds HP up to the current maximum; restored health is retained when the condition expires. Stamina changes health using the game’s rules.", 14, true)
 	guidance.hide()
 	body.add_child(guidance)
 	help.toggled.connect(func(open: bool) -> void: guidance.visible = open)

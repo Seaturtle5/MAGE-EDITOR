@@ -113,7 +113,7 @@ func _question(page: VBoxContainer, question: Dictionary) -> void:
 		var group := ButtonGroup.new()
 		for option: String in options:
 			var button := Button.new()
-			button.text = option.capitalize()
+			button.text = option.left(1).to_upper() + option.substr(1)
 			button.toggle_mode = true
 			button.button_group = group
 			button.button_pressed = option == question.default

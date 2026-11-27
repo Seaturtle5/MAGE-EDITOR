@@ -2208,8 +2208,10 @@ func _build_workflow() -> void:
 		for row: Dictionary in workspace.rows:
 			if row.doc.writable and row.def.id == result.id and row.def.type == result.type:
 				_open_world_content(row)
+				# A task may show what it made as blocks (a new fight ability in its list).
+				if not str(result.get("opens", "")).is_empty() and row.def.fields.has(str(result.opens)): _open_visual_script(row, str(result.opens))
 				break
-		_set_status("Created “" + str(result.get("name", str(result.id).replace("_", " "))) + "”.", true)
+		_set_status("Created “" + str(result.get("name", str(result.id).replace("_", " "))) + "”." + (" " + str(result.next) if not str(result.get("next", "")).is_empty() else ""), true)
 		if result.type == "quest": actions.quest_flow(selected))
 	palette = CommandPalette.new()
 	add_child(palette)

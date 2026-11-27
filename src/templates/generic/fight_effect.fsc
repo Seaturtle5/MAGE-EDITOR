@@ -1,0 +1,15 @@
+// title: A lasting effect in fights
+// about: Something that lasts a few rounds of a fight: a burn that hurts every round, a stun that costs turns, a boost that fades.
+// kind: condition
+// order: 9
+// next: Next: start it from a fight ability (the task “A fight ability”), or in a fight story with + Action, “Put … on the enemy for … rounds”.
+// step: The effect
+// question: name|Name|name||Shown on the fight screen while it lasts, such as Burning or Stunned.
+// question: lasting|What does it do while it lasts?|choice:hurts the enemy every round,stuns the enemy,weakens the enemy's blows,heals the player every round,strengthens the player's blows|hurts the enemy every round|Who it is put on is chosen where it is started: a fight ability, or the action “Put … on the enemy for … rounds”.
+// question: amount|By how much?|number|5|Health each round, or damage taken off or added to each blow. A stun does not use it.
+// step: Its words
+// question: text|What the player reads each round|prose|The flames keep burning.
+// question: ends|What the player reads when it ends (optional)|prose?||
+== condition {{id}}
+name: {{name}}
+{{effect_lines}}

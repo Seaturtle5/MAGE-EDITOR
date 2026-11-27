@@ -4,13 +4,15 @@ extends RefCounted
 ## header listing the questions to ask. All filled text is read by the engine.
 ##
 ## Header lines: `// title:`, `// about:`, `// kind:` (icon and colour),
+## `// opens: field` (the story of the new content shown afterwards),
+## `// next: words` (what the author does next, said once it is made),
 ## `// step: Title` (a page of the task) and
 ## `// question: key|Label|kind|default|help`. Kinds: name, prose, number,
 ## choice:a,b,c, responses, stages, and a content type (location, zone, form,
 ## item, image ...), with `?` when it may be left empty. A line `field: {{key}}`
 ## is left out when its answer is empty.
 
-const CONTENT := ["location", "zone", "form", "item", "image", "creature", "character", "quest", "event", "scene"]
+const CONTENT := ["location", "zone", "form", "item", "image", "creature", "character", "quest", "event", "scene", "condition", "feat"]
 ## What can be made on the spot when a task needs one, from only a name.
 const INLINE := {
 	"location": "== location {{id}}\nname: {{name}}\nzone: none\ndescription: Describe this place.",
@@ -35,13 +37,15 @@ static func available(workspace: PackWorkspace, include_game: bool = false) -> A
 	return result
 
 static func load_template(path: String, family: String = "generic") -> Dictionary:
-	var data := {"id": path.get_file().get_basename(), "title": "", "about": "", "kind": "", "order": 50, "family": family, "questions": [], "steps": [], "source": ""}
+	var data := {"id": path.get_file().get_basename(), "title": "", "about": "", "kind": "", "order": 50, "family": family, "questions": [], "steps": [], "source": "", "opens": "", "next": ""}
 	var step := ""
 	for line: String in FileAccess.get_file_as_string(path).split("\n"):
 		if line.begins_with("// title: "): data.title = line.trim_prefix("// title: ")
 		elif line.begins_with("// about: "): data.about = line.trim_prefix("// about: ")
 		elif line.begins_with("// kind: "): data.kind = line.trim_prefix("// kind: ")
 		elif line.begins_with("// order: "): data.order = int(line.trim_prefix("// order: "))
+		elif line.begins_with("// opens: "): data.opens = line.trim_prefix("// opens: ")
+		elif line.begins_with("// next: "): data.next = line.trim_prefix("// next: ")
 		elif line.begins_with("// step: "):
 			step = line.trim_prefix("// step: ")
 			data.steps.append(step)
@@ -121,6 +125,49 @@ static func fill(template: Dictionary, answers: Dictionary, workspace: PackWorks
 	if str(template.id) == "item":
 		values.consumed = "no" if values.get("category") == "other" else "yes"
 		values.item_reaction = ("~ drink " if values.get("category") == "drink" else "~ eat ") + str(values.get("hunger", "10")) if values.get("category") != "other" else "You use the item."
+	# Fight abilities: what the button does, how often, for whom; a lasting effect's lines.
+	for key: String in ["button", "name"]:
+		if values.has("does") and ("[" in str(values.get(key, "")) or "]" in str(values.get(key, "")) or " -- " in str(values.get(key, ""))): return {"error": "Keep what the button says to plain words.", "key": key}
+	if values.has("does"):
+		var effects: Array[String] = []
+		var amount := str(values.get("amount", "10"))
+		match str(values.does):
+			"hurts the enemy": effects.append("~ enemy.hp - " + amount)
+			"heals the player": effects.append("~ heal " + amount)
+			"weakens the enemy's blows": effects.append("~ enemy.damage - " + amount)
+		if str(values.does) != "only starts a lasting effect" and int(amount) < 1: return {"error": "Choose by how much, 1 or more.", "key": "amount"}
+		var lasting := str(values.get("effect", ""))
+		if not lasting.is_empty():
+			if int(str(values.get("rounds", "3"))) < 1: return {"error": "A lasting effect lasts 1 round or more.", "key": "rounds"}
+			effects.append("~ %scondition %s for %s %s" % ["enemy " if values.get("on", "the enemy") == "the enemy" else "", lasting, str(values.get("rounds", "3")), "round" if str(values.get("rounds", "3")) == "1" else "rounds"])
+		if effects.is_empty(): return {"error": "Choose the lasting effect it starts, or something else for it to do.", "key": "effect"}
+		values.ability_effect = "\n".join(effects)
+		values.limit_tag = {"once a fight": " [once a fight]", "three times a fight": " [3 times a fight]", "every 3 rounds": " [every 3 rounds]"}.get(str(values.get("often", "")), "")
+		var note := str(values.get("tooltip", ""))
+		if "[" in note or "]" in note: return {"error": "Keep the note to plain words.", "key": "tooltip"}
+		values.button_note = " -- " + note if not note.is_empty() else ""
+	if values.has("part") and values.has("form"):
+		values.body_condition = "player parts are all " + str(values.form) if values.part == "the whole body" else "player %s is %s" % [values.part, values.form]
+	if values.has("lasting"):
+		var amount := str(values.get("amount", "5"))
+		var told: Array[String] = []
+		for line: String in str(values.get("text", "")).split("\n", false): told.append("    " + line.strip_edges())
+		var parts: Array[String] = []
+		var each: Array[String] = told.duplicate()
+		match str(values.lasting):
+			"hurts the enemy every round": each.append("    ~ enemy.hp - " + amount)
+			"heals the player every round": each.append("    ~ heal " + amount)
+			"stuns the enemy": parts.append("skips turn: yes")
+			"weakens the enemy's blows": parts.append("while active:\n    enemy.damage - " + amount)
+			"strengthens the player's blows": parts.append("while active:\n    fight.damage_bonus + " + amount)
+		if str(values.lasting) != "stuns the enemy" and int(amount) < 1: return {"error": "Choose by how much, 1 or more.", "key": "amount"}
+		if not each.is_empty(): parts.append("each round:\n" + "\n".join(each))
+		var closing := str(values.get("ends", "")).strip_edges()
+		if not closing.is_empty():
+			var last: Array[String] = []
+			for line: String in closing.split("\n", false): last.append("    " + line.strip_edges())
+			parts.append("ends:\n" + "\n".join(last))
+		values.effect_lines = "\n".join(parts)
 	var parsed := FscParser.parse(template.source.replace("{{id}}", "draft"), "")
 	var kind: String = parsed.definitions[0].type if not parsed.definitions.is_empty() else "scene"
 	values.id = workspace.unique_id(str(values.get("name", "New story")), kind)
@@ -151,7 +198,38 @@ static func fill(template: Dictionary, answers: Dictionary, workspace: PackWorks
 	var text := "\n".join(lines)
 	if "{{" in text: return {"error": "The template has an unanswered question."}
 	if not extra.is_empty(): text = "\n".join(extra) + "\n" + text
-	return {"text": text, "id": values.id, "type": kind, "name": str(values.get("name", ""))}
+	# What adds to existing content is found again under that content's own ID.
+	var adds: bool = not parsed.definitions.is_empty() and parsed.definitions[0].mode == "extend"
+	return {"text": text, "id": parsed.definitions[0].id if adds else values.id, "type": kind, "name": str(values.get("name", "")), "mode": "extend" if adds else "define",
+		"opens": str(template.get("opens", "")), "next": str(template.get("next", ""))}
+
+## Adds the fields of `body` (the lines under a header) to a definition of the
+## working pack: under the field of the same name where it has one, else as a
+## new field at its end.
+static func _add_to(workspace: PackWorkspace, row: Dictionary, body: String) -> String:
+	var groups: Array = []
+	for line: String in body.split("\n"):
+		if line.strip_edges().is_empty(): continue
+		if not line.begins_with(" ") and not line.begins_with("\t"): groups.append([line.get_slice(":", 0).strip_edges(), line, []])
+		elif groups.is_empty(): return "The template adds lines without a field."
+		else: groups[-1][2].append(line)
+	for group: Array in groups:
+		var current := workspace.find_row(row.doc.path, row.def.type, row.def.id, row.def.mode, row.get("ordinal", 0))
+		if current.is_empty(): return "The content to add to is no longer there."
+		var doc: PackDocument = current.doc
+		var definition: FscParser.Definition = current.def
+		var lines := doc.lines().duplicate()
+		if definition.fields.has(group[0]):
+			var field: FscParser.Field = definition.fields[group[0]]
+			var last: int = field.children[-1].number if not field.children.is_empty() else field.line
+			for at in group[2].size(): lines.insert(last + at, group[2][at])
+		else:
+			var end := doc.line_at(doc.block_range(definition).y - 1)
+			lines.insert(end, group[1])
+			for at in group[2].size(): lines.insert(end + 1 + at, group[2][at])
+		doc.change("\n".join(lines))
+		workspace.reindex()
+	return ""
 
 static func create(template: Dictionary, answers: Dictionary, workspace: PackWorkspace) -> Dictionary:
 	var filled := fill(template, answers, workspace)
@@ -174,7 +252,11 @@ static func create(template: Dictionary, answers: Dictionary, workspace: PackWor
 		for definition: FscParser.Definition in temporary.definitions():
 			var block := temporary.block(definition)
 			var first_end := block.find("\n")
-			var problem := workspace.create_definition(definition.type, definition.id, definition.mode, block.substr(first_end + 1))
+			var problem := ""
+			var mine: Array = workspace.rows.filter(func(row: Dictionary) -> bool: return row.doc.writable and row.def.mode == "extend" and definition.mode == "extend" and row.def.type == definition.type and row.def.id == definition.id)
+			# What the pack already adds to this content takes the new lines too: one place for all of them.
+			if not mine.is_empty(): problem = _add_to(workspace, mine[0], block.substr(first_end + 1))
+			else: problem = workspace.create_definition(definition.type, definition.id, definition.mode, block.substr(first_end + 1))
 			if not problem.is_empty(): return problem
 		for question: Dictionary in template.questions:
 			if str(question.kind).trim_suffix("?") not in CONTENT: continue
