@@ -1407,7 +1407,7 @@ func _open_picker(row: Dictionary, option: Dictionary, mode: String, initial_cat
 			var id: String = entry.def.id
 			var name := EventTriggers.title_for(workspace, "form", id)
 			picker_entries.append({"label": "Attempt mutation toward " + name, "value": "infect " + id, "template": "infect " + id + " {amount} times", "amount_label": "Mutation attempts", "category": "Body changes", "help": "Attempt gradual mutation; infection rules and resistance apply. To respect food-infection protections, use the item's Food mutation setting.", "pack": entry.pack, "root": entry.root})
-			picker_entries.append({"label": "Transform fully into " + name, "value": "transform into " + id, "category": "Body changes", "help": "Transform every defined part at once, bypassing gradual-infection blocking and resistance.", "pack": entry.pack, "root": entry.root})
+			picker_entries.append({"label": "Transform fully into " + name, "value": "transform into " + id, "category": "Body changes", "help": "Transform every defined part at once, bypassing gradual-infection blocking and resistance. The sex, breasts and libido stay as they are.", "pack": entry.pack, "root": entry.root})
 	for entry: Dictionary in workspace.rows:
 		if mode in ["play", "destination", "image"] or entry.def.type != "item" or entry.def.mode != "define":
 			continue
