@@ -77,6 +77,7 @@ var new_triggers: EventTriggers
 
 var story_editor: StoryEditor
 var home: PackHome
+var connections: ConnectionsView
 var wizard: TaskWizard
 var palette: CommandPalette
 var drafts := DraftAutosave.new()
@@ -162,6 +163,9 @@ func _on_checked() -> void:
 ## The packs beside the working pack are in.
 func _on_packs_loaded(count: int, refused: Dictionary) -> void:
 	_refresh_all()
+	# Connections reads the other packs through an index made on its own thread: start it
+	# now, so it is there when the page is first looked at.
+	ContentLinks.prepare(workspace)
 	_set_status("%d pack%s loaded to use %s content%s. They cannot be changed here." % [count, "" if count == 1 else "s", "its" if count == 1 else "their", " (%d could not be added)" % refused.size() if not refused.is_empty() else ""])
 	workspace.request_check()
 	_refresh_diagnostics()
@@ -383,7 +387,7 @@ func _build_ui() -> void:
 	forward_button.theme_type_variation = "Ghost"
 	navigation.add_child(forward_button)
 	var nav_group := ButtonGroup.new()
-	for place: Array in [["🏠 Home", 6, "Start here: tasks, recent work and problems."], ["💬 Stories", 3, "The board of stories and how they connect."], ["🧭 Map", 5, "Places, the paths between them and what happens there."], ["📋 Details", 4, "Everything about the selected content."]]:
+	for place: Array in [["🏠 Home", 6, "Start here: tasks, recent work and problems."], ["💬 Stories", 3, "The board of stories and how they connect."], ["🧭 Map", 5, "Places, the paths between them and what happens there."], ["📋 Details", 4, "Everything about the selected content."], ["🔗 Connections", 7, "What leads to the selected content and what it uses, in every pack."]]:
 		var button := _button(place[0], _navigate.bind(place[1]), place[2])
 		button.toggle_mode = true
 		button.button_group = nav_group
@@ -426,6 +430,14 @@ func _build_ui() -> void:
 	home.check_requested.connect(_validate)
 	home.create_requested.connect(_show_new)
 	home.problem_requested.connect(_open_problem)
+	# How the chosen content is connected (page 7).
+	connections = ConnectionsView.new()
+	connections.name = "Connections"
+	tabs.add_child(connections)
+	connections.focus_requested.connect(_show_connections)
+	connections.open_requested.connect(func(row: Dictionary, line: int) -> void:
+		if line > 0: _open_line(row.doc.path, line)
+		else: _open_world_content(row))
 	tabs.tabs_visible = false
 	tabs.current_tab = 3
 	tabs.set_tab_title(0, "Advanced story")
@@ -878,6 +890,7 @@ func _refresh_crumbs() -> void:
 	var parts: Array[String] = [str(workspace.manifest(workspace.target).get("id", "No pack"))]
 	if tabs.current_tab == 6: parts.append("Home")
 	elif tabs.current_tab == 5: parts.append("Map")
+	elif tabs.current_tab == 7: parts.append("Connections")
 	if not selected.is_empty() and selected.has("def") and tabs.current_tab != 6:
 		parts.append(Wording.plural(selected.def.type))
 		parts.append(Wording.title(selected))
@@ -1184,7 +1197,11 @@ func _on_browser_selected() -> void:
 		selected = row
 		_refresh_selection()
 		tabs.set_tab_hidden(3, row.def.type not in ["scene", "menu", "event", "character"])
-		if row.def.type == "file":
+		if tabs.current_tab == 7 and row.def.type != "file":
+			# On the Connections page the library chooses whose connections are shown.
+			if row.def.type in ["scene", "menu", "event", "character"]: story_canvas.focus_definition(row)
+			_refresh_crumbs()
+		elif row.def.type == "file":
 			tabs.current_tab = 2
 		elif row.def.type == "event":
 			story_canvas.focus_definition(row)
@@ -1201,6 +1218,7 @@ func _on_browser_selected() -> void:
 func _refresh_selection() -> void:
 	# The Details page is drawn when it is looked at.
 	if visual_details != null: visual_details.show_definition(workspace, selected, tabs == null or tabs.current_tab == 4)
+	if connections != null: connections.show_content(workspace, selected, tabs != null and tabs.current_tab == 7)
 	if selected.is_empty():
 		heading.text = "Choose something to edit"
 		detail.text = "Select a definition from the content browser."
@@ -2051,6 +2069,16 @@ func _ask_delete() -> void:
 		return
 	actions.delete(selected)
 
+## The Connections page for a piece of content ({}: the pack's loose ends).
+func _show_connections(row: Dictionary) -> void:
+	if not _entries_ready(): return
+	selected = row
+	_refresh_selection()
+	_navigate(7)
+	if row.is_empty():
+		heading.text = "Connections"
+		detail.text = "Choose something in the library."
+
 ## The row of buttons for the selected content: uses, rename, duplicate, delete.
 func _refresh_content_tools() -> void:
 	if content_tools == null: return
@@ -2064,7 +2092,7 @@ func _refresh_content_tools() -> void:
 		button.disabled = not enabled
 		content_tools.add_child(button)
 	if row.def.type == "quest": add.call("🏁 What moves it?", "See which stories set each stage of this quest, and add more.", func() -> void: actions.quest_flow(row), row.doc.writable)
-	add.call("🔗 %d" % used, "Where is this used? %d place%s in your pack." % [used, "" if used == 1 else "s"], func() -> void: actions.show_uses(row))
+	if tabs.current_tab != 7: add.call("🔗 %d" % used, "Used in %d place%s in your pack. Opens Connections: what leads to it and what it uses, in every pack." % [used, "" if used == 1 else "s"], func() -> void: _show_connections(row))
 	if not row.doc.writable and row.def.mode != "extend" and ContentDB.SCHEMA.get(row.def.type, {}).has("image") and row.def.type != "image":
 		# Another pack's content can be given a picture of yours: your pack then adds it to that content.
 		var picture := PickerButton.new()
@@ -2140,6 +2168,7 @@ func _on_tab_changed(index: int) -> void:
 	if index <= 2 and technical_stale: _refresh_technical()
 	if index == 4 and visual_details != null: visual_details.draw_if_stale()
 	if index == 3 and board_stale: _refresh_graph()
+	if index == 7 and connections != null: connections.draw_if_stale()
 	if story_editor != null: story_editor.visible = index == 3 and not story_editor.row.is_empty()
 	for key: int in nav_buttons: nav_buttons[key].set_pressed_no_signal(key == index)
 	_refresh_content_tools()
@@ -2324,6 +2353,7 @@ func _palette_chosen(entry: Dictionary) -> void:
 			"Undo": _undo()
 			"Redo": _redo()
 			"Tour": _show_tour()
+			"Connections": _show_connections(selected if selected.has("def") else {})
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_XBUTTON1, MOUSE_BUTTON_XBUTTON2]:

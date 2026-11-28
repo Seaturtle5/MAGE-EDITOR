@@ -7,6 +7,59 @@ const SYMBOLS := {"character": "◉", "item": "▣", "location": "⌖", "scene":
 const PLURALS := {"character": "Characters", "item": "Items", "location": "Places", "scene": "Stories", "menu": "Conversations", "text": "Text snippets", "event": "Events", "quest": "Quests", "values": "Saved values", "image": "Pictures", "creature": "Creatures", "form": "Body forms", "zone": "Areas", "region": "Regions", "door": "Doors", "condition": "Conditions", "feat": "Feats", "ending": "Endings", "scenario": "Starting points", "pack": "Pack", "hook": "Hooks", "shop": "Shops", "meter": "Meters", "tag": "Tags", "filter": "Content filters", "level": "Content levels"}
 const ORDER := ["character", "creature", "form", "item", "location", "zone", "region", "door", "scene", "menu", "event", "quest", "ending", "scenario", "shop", "values", "condition", "feat", "image"]
 
+## What each kind of content is, in a sentence or two, for an author who has never seen one.
+const ABOUT := {
+	"character": "Someone the player can meet and talk to. A character lives at a place and may follow the player as a companion.",
+	"creature": "Something the player can fight. A story starts the fight, or the creature is met by exploring the area it is found in.",
+	"form": "A body shape the player can change into, part by part. Creatures and items can mutate the player toward it.",
+	"item": "Something the player can carry: food, gear, a key. Stories give and take it, and using it plays its own story.",
+	"location": "A place the player can be at, with ways to other places and things to do there.",
+	"zone": "An area: a group of places that share what exploring them can find.",
+	"region": "A part of the world that is drawn together on the map.",
+	"door": "A way between two places that can be locked.",
+	"scene": "A story: text, responses and actions that play in order. Other stories, responses and events lead to it.",
+	"menu": "A conversation: a list of responses the player picks from, each with what happens next.",
+	"text": "A piece of text kept under a name, to use inside other text.",
+	"event": "Something that happens by itself when its time has come: found by exploring, on arriving at a place, on leaving it.",
+	"quest": "A goal with stages. Stories move it from stage to stage, and the journal shows the player where it stands.",
+	"ending": "A way the game can end, with its closing text.",
+	"scenario": "A starting point: where a new game begins, and with what.",
+	"shop": "Someone's goods: what can be bought, sold or traded, and for what.",
+	"values": "What the game remembers: flags, counters and moods that stories set and later check.",
+	"condition": "A state that lasts a while: rested, drunk, burning. It can change numbers while it lasts and do something every turn, or every round of a fight.",
+	"feat": "Something the player has from then on: a perk, a talent, a power. Stories check for it, and it can add its own buttons to fights.",
+	"image": "A picture, with the artist who made it.",
+	"hook": "Something that happens at a moment of the game (every turn, at the player's turn in a fight), wherever the player is.",
+	"meter": "A gauge with stages, such as drunkenness. Each stage is a condition.",
+	"tag": "A label. Content carries tags, and stories and rules ask for them.",
+	"filter": "A kind of content that players can switch off.",
+	"pack": "The pack itself: its name, its authors and the packs it builds on.",
+}
+## How a player ever gets to content of a kind: what an author does to connect it.
+const REACHED := {
+	"character": "Set where the character lives on its Details page, or move it to a place from a story.",
+	"creature": "Start a fight with it from a story (+ More, then a fight), or set the area it is found in on its Details page.",
+	"form": "Let a creature or an item mutate the player toward it (the creature's or item's form on its Details page).",
+	"item": "Give it in a story (+ Action, then “Give …”), sell it in a shop, or let scavenging find it.",
+	"location": "Connect it to another place on the Map, or take the player there from a story.",
+	"scene": "Lead to it from another story or a response (+ More, then a link to another story), or play it from an event.",
+	"menu": "Lead to it from a story or a response, or make it a character's conversation.",
+	"text": "Use it inside other text: in the writing window, Insert → Kept texts.",
+	"quest": "Set its stage from a story (+ Action, then “Set the quest … to …”).",
+	"shop": "Name who runs it on its Details page; talking to them can open it.",
+	"condition": "Apply it from a story or an item's use (+ Action, then “Apply … for …”), or in a fight put it on the enemy.",
+	"feat": "Give it in a story (+ Action, then “The player gains the feat …”), or let the player choose it when they gain a level.",
+	"door": "Put it between two places on the Map.",
+	"meter": "Raise it from a story or an item's use (+ Action, then “The meter … goes up by …”).",
+	"tag": "Add it to the tags of some content on its Details page.",
+}
+
+static func about(kind: String) -> String:
+	return ABOUT.get(kind, "")
+
+static func reached(kind: String) -> String:
+	return REACHED.get(kind, "")
+
 static func name(kind: String) -> String:
 	return NAMES.get(kind, kind.replace("_", " "))
 

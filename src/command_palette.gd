@@ -33,7 +33,7 @@ func open(workspace: PackWorkspace) -> void:
 		entries.append({"label": Wording.icon(row.def.type) + " " + Wording.title(row) + " · " + Wording.name(row.def.type) + " · " + row.pack, "search": str(row.doc.block(row.def)).to_lower() if row.doc.writable else str(row.def.id), "row": row})
 	for key: String in workspace.preview_content().values:
 		entries.append({"label": "# " + key, "search": key.to_lower(), "value": key})
-	for command: String in ["Home", "New content", "Check pack", "Save all", "Undo", "Redo", "Tour"]:
+	for command: String in ["Home", "New content", "Check pack", "Save all", "Undo", "Redo", "Tour", "Connections"]:
 		entries.append({"label": command, "search": command.to_lower(), "command": command})
 	search.text = ""
 	_filter()
