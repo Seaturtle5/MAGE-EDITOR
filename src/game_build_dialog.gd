@@ -205,6 +205,9 @@ static func said(built: Dictionary) -> String:
 	lines.append("")
 	lines.append("It runs on %s." % GameBuild.systems_words(systems) if not systems.is_empty() else "Only the content file was made: no engine program lies beside the editor to go with it.")
 	if GameBuild.WEB in systems: lines.append("For the web: upload the web zip to a web host (on itch.io, as a game played in the browser). A browser cannot open it from a folder.")
+	if built.has("android"):
+		lines.append("For Android: copy the .apk to the phone or tablet and open it there; Android asks once to allow installing it.")
+		lines.append("%s %s\nKeep a copy of that folder. An update of a game must be signed with the same key, or Android will not install it over the game." % ["A key to sign your Android games was made in" if bool(built.android.new_key) else "It is signed with your key in", str(built.android.key)])
 	return "\n".join(lines)
 
 func _exit_tree() -> void:

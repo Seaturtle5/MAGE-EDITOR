@@ -8,7 +8,10 @@ extends RefCounted
 ## For the web the engine's page and its files (the folder MAGE-web beside the
 ## editor) are copied with the content file, and zipped ready to upload.
 ## For macOS the engine's app (MAGE-macos.zip beside the editor) becomes the
-## game's app, with the content file inside (MacApp).
+## game's app, with the content file inside (MacApp). For Android the engine's
+## app package (MAGE-android.apk beside the editor) becomes the game's, with
+## the content file inside, its own name and ID, signed with the creator's key
+## (AndroidApp).
 
 ## The engine's programs as a MAGE release names them, by system.
 const PROGRAMS := {"Windows": "MAGE.exe", "Linux": "MAGE.x86_64"}
@@ -19,6 +22,9 @@ const WEB_FOLDER := "MAGE-web"
 ## The engine for macOS: its app in a zip (a folder would lose the program's right to be started on Windows).
 const MAC := "macOS"
 const MAC_ZIP := "MAGE-macos.zip"
+## The engine for Android: its app package.
+const ANDROID := "Android"
+const ANDROID_APK := "MAGE-android.apk"
 const STARTABLE := 493  ## a file anyone may read and start (rwxr-xr-x)
 const PLAIN := 420  ## a file anyone may read (rw-r--r--)
 
@@ -29,6 +35,7 @@ static func engine_programs(folder: String = "") -> Dictionary:
 	for system: String in PROGRAMS:
 		if FileAccess.file_exists(folder.path_join(PROGRAMS[system])): out[system] = folder.path_join(PROGRAMS[system])
 	if FileAccess.file_exists(folder.path_join(MAC_ZIP)): out[MAC] = folder.path_join(MAC_ZIP)
+	if FileAccess.file_exists(folder.path_join(ANDROID_APK)): out[ANDROID] = folder.path_join(ANDROID_APK)
 	if FileAccess.file_exists(folder.path_join(WEB_FOLDER).path_join("index.html")): out[WEB] = folder.path_join(WEB_FOLDER)
 	return out
 
@@ -84,7 +91,9 @@ static func needed(target: String, infos: Dictionary) -> Array:
 ## (programs() by default), "zip": also make the zips (yes by default)}.
 ## Returns {"ok", "errors": [words], "folder", "zips": [one for each system],
 ## "content": the engine's report, "systems": [those the game runs on],
-## "web": the web game's folder when one was made}.
+## "web": the web game's folder when one was made, "android": {"package": the
+## app's ID, "key": where the creator's key is, "new_key": made at this build}}.
+## `plan` may name another folder for the Android key ("android_key").
 ## Takes as long as the engine needs to check the game: call it on a thread.
 static func build(plan: Dictionary) -> Dictionary:
 	var result := {"ok": false, "errors": [], "folder": "", "zips": [], "content": {}, "systems": []}
@@ -123,7 +132,7 @@ static func build(plan: Dictionary) -> Dictionary:
 	var given: Dictionary = plan.get("programs", programs())
 	var made: Dictionary = {}  # system -> its program in the folder
 	for system: String in given:
-		if system in [WEB, MAC]: continue  # a page and an app, not a program to copy: made below
+		if system in [WEB, MAC, ANDROID]: continue  # a page and apps, not a program to copy: made below
 		var program := name + str(ENDINGS.get(system, "." + str(given[system]).get_extension()))
 		if DirAccess.copy_absolute(str(given[system]), folder.path_join(program)) != OK:
 			result.errors.append("The engine's program could not be copied: " + str(given[system]))
@@ -156,6 +165,19 @@ static func build(plan: Dictionary) -> Dictionary:
 			return result
 		result.systems.append(MAC)
 		result.zips.append(zip)
+	if given.has(ANDROID):
+		var key := AndroidApp.creator_key(str(plan.get("android_key", "")))
+		if key.has("error"):
+			result.errors.append(str(key.error))
+			return result
+		var package := str(plan.out).path_join(name + ".apk")
+		var made_app := AndroidApp.build(str(given[ANDROID]), folder.path_join("content.mage"), package, name, id, key)
+		if made_app.has("error"):
+			result.errors.append(str(made_app.error))
+			return result
+		result.systems.append(ANDROID)
+		result.zips.append(package)
+		result["android"] = {"package": made_app.package, "key": key.folder, "new_key": key.made}
 	if given.has(WEB):
 		var problem := build_web(str(given[WEB]), folder.path_join("content.mage"), str(plan.out), name, bool(plan.get("zip", true)), result)
 		if not problem.is_empty():
