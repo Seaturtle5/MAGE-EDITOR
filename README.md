@@ -63,7 +63,7 @@ The map uses the game's own layout, one part of the world at a time, so a place 
 
 ### Change everything about a piece of content
 
-Details has a page for every kind of content: characters, creatures, items, places, events, quests, shops, endings and the game's rules. Other content is chosen by name, numbers have number boxes, conditions are read in words.
+Details has a page for every kind of content: characters, creatures, items, places, events, quests, shops, endings and the game's rules. Other content is chosen by name, numbers have number boxes, conditions are read in words. The game's own lines in the rules (what is said when something is put on, dropped or junked, a creature's special attacks, a lost virginity and so on) are each named by when they are said, with a sentence on what the line can mention; lines that differ by size are rows.
 
 ![Details of a character: name, description, pronouns, home, and the sections of the page](docs/images/details.png)
 

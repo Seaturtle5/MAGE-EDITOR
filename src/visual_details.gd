@@ -69,7 +69,7 @@ const FORMULA_FIELDS := {
 	"hunt_rules": ["target weight", "event level limit", "explored event level limit", "search bonus", "search target"],
 	"survival_rules": ["morale limit"],
 	"level_rules": ["xp needed"],
-	"combat_rules": ["level limit", "hump lust"]
+	"combat_rules": ["level limit", "hump lust", "xp won", "xp lost"]
 }
 ## Chances written "N in M".
 const CHANCE_FIELDS := {
@@ -90,12 +90,15 @@ const RANGE_FIELDS := {
 ## Words the player reads, written in a roomy text box (with markup).
 const MESSAGE_FIELDS := {
 	"collection": ["empty", "gained", "lost"],
-	"combat_rules": ["unarmed attack", "player hits", "flee", "flee fails", "player seduces", "seduce fails", "seduce immune", "seduce gives up", "throw", "surprise", "surprise spotted", "first shot", "weapon examined"],
-	"hunt_rules": ["explore fight", "explored place", "explored event", "safe travel", "tracks", "searching", "place found", "event found", "place not found", "event not found", "search fight", "nothing found", "wrong time", "wrong area", "creature banned", "place hidden", "place unreachable", "search failed", "event elsewhere", "event too hard", "event resolved", "event not ready", "event inactive"],
-	"infection_rules": ["ask", "refused"],
+	"combat_rules": ["unarmed attack", "player hits", "flee", "flee fails", "player seduces", "seduce fails", "seduce immune", "seduce gives up", "throw", "surprise", "surprise spotted", "first shot", "weapon examined", "hump", "pounce", "breath warning", "breath direct", "breath partial", "breath miss"],
+	"companion_rules": ["party full", "seduction breather"],
+	"hunt_rules": ["explore fight", "explored place", "explored event", "safe travel", "tracks", "searching", "place found", "event found", "place not found", "event not found", "search fight", "nothing found", "wrong time", "wrong area", "creature banned", "place hidden", "place unreachable", "search failed", "event elsewhere", "event too hard", "event resolved", "event not ready", "event inactive", "too injured"],
+	"infection_rules": ["ask", "refused", "part change"],
+	"item_rules": ["in the way", "wrong body", "too small", "too big", "worn", "taken off", "grown out of", "grown tight", "shrunk out of", "shrunk loose", "body change", "unwielded", "bare chest", "bare crotch", "barefoot", "weapon carried", "weapon unwieldy", "picked up", "dropped", "dropped all", "drop in use", "drop all in use", "nothing to drop", "dropped everything", "trashed", "trashed all", "trashed all but one", "trash in use", "trash all in use", "kept", "no microwave", "not purifiable", "purified", "overburdened", "traded", "trade bonus"],
 	"notes_rules": ["missing", "write", "browse", "none", "date", "crossed out", "torn out"],
 	"pack": ["start notice", "start notice title"],
 	"scavenge_rules": ["found", "failure", "only at"],
+	"sex_rules": ["virginity lost", "virginity taken", "virginity lost by others"],
 	"storage": ["stash", "stash all", "retrieve", "retrieve all", "stash everything", "retrieve everything", "kept", "in use", "empty", "pack empty"],
 	"survival_rules": ["morale normalized", "humanity loss", "rescue anticipation"]
 }
@@ -712,8 +715,12 @@ func _add_field(key: String, kind: String) -> void:
 	var caption := Label.new()
 	caption.text = {"play": "Story", "requires": "Only if", "repeat": "Can happen", "chance": "Arrival chance (%)", "cooldown": "Arrival cooldown (turns)", "priority": "Priority (lower first)"}.get(key, _caption(key)) if d.type == "event" else _caption(key)
 	if d.type == "item": caption.text = AuthoringCatalog.property(d.type, key, kind).title
+	# One of the game's own lines in the rules: named by when it is said, with a word on that.
+	var said: Array = AuthoringCatalog.RULE_WORDS.get(d.type, {}).get(key, [])
+	if not said.is_empty(): caption.text = said[0]
 	caption.add_theme_font_size_override("font_size", 13)
 	body.add_child(caption)
+	if not said.is_empty(): _event_note(said[1])
 	var field: FscParser.Field = d.fields.get(key)
 	var value := doc.field_value(d, key)
 	if d.type == "item" and key == "infectious":
@@ -1090,7 +1097,7 @@ func _add_reference_field(key: String, several: bool, value: String) -> void:
 const MOMENT_WORDS := {"each turn": "Every turn", "day starts": "When day starts", "night starts": "When night starts", "captivity starts": "When a captivity starts", "captivity round": "Each round of a captivity", "after sex": "After sex", "player hits": "When the player hits in a fight", "after resting": "After resting", "instead of resting": "Instead of resting", "game starts": "When the game starts", "while travelling": "While travelling", "instead of talking to ": "Instead of talking to…", "instead of sex with ": "Instead of sex with…", "after using ": "After using the item…",
 	"infection": "Whenever the player is infected", "player's turn": "At the player's turn in a fight", "after import": "After earlier progress is imported", "arriving": "When the player arrives at a place", "hunting": "When the player hunts for a creature",
 	"resting": "When a rest goes ahead (before its healing)", "instead of birth": "Instead of the birth", "instead of child": "Instead of each child's arrival", "after birth": "After a birth",
-	"instead of defeated": "Instead of a beaten creature's scene", "using an item": "When any item is used (before its text)", "after using an item": "After any item is used",
+	"instead of defeated": "Instead of a beaten creature's scene", "random meeting": "Before a random meeting picks its creature", "fight won": "After a fight is won", "fight lost": "After a fight is lost", "using an item": "When any item is used (before its text)", "after using an item": "After any item is used",
 	"after taking trophy ": "After taking the trophy…", "after picking up ": "After picking up the item…", "instead of using ": "Instead of using the item…", "before picking up ": "Before picking up the item…"}
 
 ## When a hook runs: one of the engine's moments, some about one character or item.

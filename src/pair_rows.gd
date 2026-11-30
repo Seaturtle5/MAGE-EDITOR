@@ -27,6 +27,10 @@ const SPECS := {
 	"save_import/map": {"left": "Column of the file", "left_kind": "word", "right": "Becomes", "right_kind": "text", "add": "+ Add a column", "none": "No columns are taken over."},
 	"save_import/player": {"left": "Column of the file", "left_kind": "word", "right": "Becomes for the player", "right_kind": "text", "add": "+ Add a column", "none": "Nothing special for the player's own row."},
 	"level/options": {"left": "Option", "left_kind": "word", "right": "What it means", "right_kind": "text", "add": "+ Add an option", "none": "No options yet."},
+	"item_rules/worn fit": {"left": "Player's size minus the item's", "left_kind": "number", "right": "The player reads", "right_kind": "text", "add": "+ Add a line", "none": "No lines by size yet."},
+	"item_rules/wielded": {"left": "Player's size minus the weapon's", "left_kind": "number", "right": "The player reads", "right_kind": "text", "add": "+ Add a line", "none": "No lines by size yet."},
+	"item_rules/weapon size": {"left": "Player's size minus the weapon's", "left_kind": "number", "right": "The remark", "right_kind": "text", "add": "+ Add a remark", "none": "No remarks by size yet."},
+	"infection_rules/part words": {"left": "Body part", "left_kind": "word", "right": "Called", "right_kind": "text", "add": "+ Add a word", "none": "Parts are called by their own names.", "words": BodySystem.PARTS},
 	"creature/trophies": {"left": "Item", "left_kind": "item", "right": "Chance %", "right_kind": "number", "add": "+ Add a trophy", "none": "No trophies to choose from.", "inline": true},
 }
 

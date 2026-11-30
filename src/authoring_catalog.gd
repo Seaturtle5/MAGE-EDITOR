@@ -53,6 +53,78 @@ const HELP := {
 	"stages": ["Stages", "Named quest stages or thresholds for this content.", "Story rules"],
 	"done at": ["Finished at", "The stage at which the quest counts as finished.", "Story rules"]
 }
+## The game's own lines in the rules: when each is said, in plain words (by type, since several
+## types have a field of the same name).
+const RULE_WORDS := {
+	"item_rules": {
+		"in the way": ["Wearing refused: something is in the way", "Said when another item is already worn where this one goes. The item named is the one in the way.", "Advanced"],
+		"wrong body": ["Wearing refused: the body cannot wear it", "Said when a taur or legless body cannot wear the item.", "Advanced"],
+		"too small": ["Wearing refused: far too small", "Said when the item is two or more sizes too small for the player.", "Advanced"],
+		"too big": ["Wearing refused: far too big", "Said when the item is two or more sizes too big for the player.", "Advanced"],
+		"worn": ["Putting it on", "Said when the player puts on an item that has no size, or when no line by size fits. The item is [item.name]; [if item.plural] tells a name in the plural.", "Advanced"],
+		"worn fit": ["Putting it on, by how it fits", "A line for each difference between the player's size and the item's: 1 (a little small), 0 (fits), -1 (a little big). Without a line the plain one above is said.", "Advanced"],
+		"taken off": ["Taking it off", "Said when the player takes off something worn. The item is [item.name]; [if item.plural] tells a name in the plural.", "Advanced"],
+		"grown out of": ["Grown out of it", "Said when the player grows two sizes past something worn: it comes off.", "Advanced"],
+		"grown tight": ["Grown: it is tight now", "Said when the player grows one size past something worn: it stays on. Leave empty to say nothing.", "Advanced"],
+		"shrunk out of": ["Shrunk out of it", "Said when the player shrinks two sizes below something worn: it comes off.", "Advanced"],
+		"shrunk loose": ["Shrunk: it hangs loose now", "Said when the player shrinks one size below something worn: it stays on. Leave empty to say nothing.", "Advanced"],
+		"body change": ["A new body cannot wear it", "Said when the player's body becomes a taur's or legless and something worn comes off.", "Advanced"],
+		"wielded": ["Readying a weapon, by its size", "A line for each difference between the player's size and the weapon's, from -4 to 4. Three or more apart the weapon cannot be used. 0 is the plain line.", "Advanced"],
+		"unwielded": ["Putting a weapon away", "Said when the player stops holding a weapon.", "Advanced"],
+		"weapon size": ["Remark on a weapon's size", "A remark by the difference between the player's size and the weapon's, added when the weapon is looked at. Without a line nothing is added.", "Advanced"],
+		"bare chest": ["Looking at yourself: bare chest", "What examining yourself says when nothing is worn on the chest. Leave empty to say nothing.", "Advanced"],
+		"bare crotch": ["Looking at yourself: bare crotch", "What examining yourself says when nothing is worn below. [if item.chest_bare] tells that the chest is bare too. Leave empty to say nothing.", "Advanced"],
+		"barefoot": ["Looking at yourself: bare feet", "What examining yourself says when nothing is worn on the feet. Leave empty to say nothing.", "Advanced"],
+		"weapon carried": ["Looking at yourself: the weapon", "What examining yourself says about the weapon in hand.", "Advanced"],
+		"weapon unwieldy": ["Looking at yourself: a weapon of the wrong size", "Added when the weapon in hand is the wrong size for the player. Leave empty to say nothing.", "Advanced"],
+		"picked up": ["Picking something up", "Said when the player takes an item from the ground. The item is [item.name]; [if item.plural] tells a name in the plural.", "Advanced"],
+		"dropped": ["Dropping one", "Said when the player drops one of an item.", "Advanced"],
+		"dropped all": ["Dropping all of them", "Said when the player drops every one of an item. [item.count] is how many were carried.", "Advanced"],
+		"drop in use": ["Dropping refused: in use", "Said when the player tries to drop the one item that is worn or in hand.", "Advanced"],
+		"drop all in use": ["Dropping all refused: one is in use", "Said when all of an item are dropped but the one worn or in hand stays.", "Advanced"],
+		"nothing to drop": ["Nothing to drop", "Said when the player drops everything while carrying nothing that can be dropped.", "Advanced"],
+		"dropped everything": ["Dropping everything", "Said after everything carried is dropped. [item.count] is how many things were dropped.", "Advanced"],
+		"trashed": ["Junking one", "Said when the player destroys one of an item.", "Advanced"],
+		"trashed all": ["Junking all of them", "Said when the player destroys every one of an item.", "Advanced"],
+		"trashed all but one": ["Junking all but the one in use", "Said when all are destroyed except the one worn or in hand.", "Advanced"],
+		"trash in use": ["Junking refused: in use", "Said when the player tries to destroy the one item that is worn or in hand.", "Advanced"],
+		"trash all in use": ["Junking all refused: in use", "Said when nothing can be destroyed because the only one is worn or in hand.", "Advanced"],
+		"kept": ["Junking refused: a kept item", "Said for an item marked to be kept, which cannot be destroyed.", "Advanced"],
+		"no microwave": ["Purifying: no microwave here", "Said when the player tries to purify something where there is no microwave.", "Advanced"],
+		"not purifiable": ["Purifying: not this item", "Said for an item that cannot be purified.", "Advanced"],
+		"purified": ["After purifying", "Said when an item is purified. [item.other] is what it became.", "Advanced"],
+		"overburdened": ["Carrying too much", "Said when the player cannot walk on because of the weight carried.", "Advanced"],
+		"traded": ["A trade", "Said after a trade with a shop that has no words of its own for it. [item.other] is what the player got.", "Advanced"],
+		"trade bonus": ["A trade's extra item", "Said when a trade gives a second item as a bonus. [item.other] is that item.", "Advanced"],
+	},
+	"sex_rules": {
+		"virginity lost": ["The player loses a virginity", "Said when the player loses one. [virginity.name] is which (such as anal virginity), [virginity.partner] who took it.", "Advanced"],
+		"virginity taken": ["The player takes a virginity", "Said when the player takes someone's. [virginity.owner] is who lost it, [virginity.name] which.", "Advanced"],
+		"virginity lost by others": ["Someone else loses a virginity", "Said when one character or creature takes another's. [virginity.owner] lost it, [virginity.partner] took it.", "Advanced"],
+	},
+	"combat_rules": {
+		"hump": ["A creature's grinding attack", "Said when a creature with this special attack grabs the player and grinds against them.", "Advanced"],
+		"pounce": ["A creature's pounce", "Said when a creature with this special attack pounces on the player.", "Advanced"],
+		"breath warning": ["Breath attack: the warning", "Said the round before a creature uses its breath attack.", "Advanced"],
+		"breath direct": ["Breath attack: full hit", "Said when the breath attack hits the player fully. [fight.damage] is the damage.", "Advanced"],
+		"breath partial": ["Breath attack: partly dodged", "Said when the player avoids part of the breath attack. [fight.damage] is the damage.", "Advanced"],
+		"breath miss": ["Breath attack: missed", "Said when the breath attack misses the player.", "Advanced"],
+		"xp won": ["Experience for a won fight", "How much experience a won fight gives: a number or a calculation. fight.level is the beaten creature's level.", "Advanced"],
+		"xp lost": ["Experience for a lost fight", "How much experience a lost fight gives: a number or a calculation. fight.level is the creature's level.", "Advanced"],
+	},
+	"companion_rules": {
+		"party full": ["The party is full", "Said when one more companion cannot come along. [companion.name] is the one who was asked.", "Advanced"],
+		"seduction breather": ["A companion's breather", "Said when a companion gives the player a moment to recover during a seduction.", "Advanced"],
+	},
+	"hunt_rules": {
+		"too injured": ["Too injured to go far", "Said when the player is too badly hurt to hunt or explore and rests instead.", "Advanced"],
+	},
+	"infection_rules": {
+		"part change": ["A body part changes", "The line said when an infection changes a body part. [part.word] is the part's word (below) and [part.change] the form's own text for the change.", "Advanced"],
+		"part words": ["Words for body parts", "What each body part is called in that line, such as face for the head. A part without a word is called by its name.", "Advanced"],
+	},
+}
+
 const INTERACTIONS := {
 	"use": ["Use story", "When the player eats, drinks or uses this item. Restore health, satisfy hunger, quench thirst or add mutation and choices here."],
 	"play": ["Event story", "What happens when this event starts."],
@@ -73,7 +145,7 @@ const INTERACTIONS := {
 }
 
 static func property(type: String, key: String, kind: String) -> Dictionary:
-	var info: Array = HELP.get(key, [key.capitalize(), "", "Advanced"])
+	var info: Array = RULE_WORDS.get(type, {}).get(key, HELP.get(key, [key.capitalize(), "", "Advanced"]))
 	if kind in ["script", "menu"] and key != "description":
 		info = INTERACTIONS.get(key, [key.capitalize(), "Write the story for this interaction."])
 		info = [info[0], info[1], "Interactions"]
