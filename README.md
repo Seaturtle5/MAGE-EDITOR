@@ -177,9 +177,10 @@ The editor asks the MAGE engine beside it to check the packs and pack them into 
 
 - a folder under the game's name with `content.mage`, the engine's programs under the game's name and a `README.txt` for players
 - one zip for each system to hand out (`My Game-windows.zip`, `My Game-linux.zip`), each with that system's program, `content.mage` and its README
+- for macOS, `My Game-macos.zip` with `My Game.app` (for Macs with Intel and with Apple chips) and a README; the content file is inside the app, and the app's seal is made whole again, so it is as openable as the engine's own app (it is not checked by Apple: players confirm the first start)
 - for the web, a folder `My Game-web` with the game's page and `My Game-web.zip` with the page at its top, ready to upload to a web host (on itch.io, as a game played in the browser); a browser cannot open the game from a folder
 
-Nothing else is needed: no Godot and no other tool. The game is built for the systems whose engine lies beside the editor: `MAGE.exe` for Windows, `MAGE.x86_64` for Linux, the folder `MAGE-web` for the web.
+Nothing else is needed: no Godot and no other tool. The game is built for the systems whose engine lies beside the editor: `MAGE.exe` for Windows, `MAGE.x86_64` for Linux, `MAGE-macos.zip` for macOS, the folder `MAGE-web` for the web.
 
 ## Working beside other packs
 

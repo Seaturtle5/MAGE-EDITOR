@@ -7,6 +7,8 @@ extends RefCounted
 ## beside it one zip is made for each system, to hand out to its players.
 ## For the web the engine's page and its files (the folder MAGE-web beside the
 ## editor) are copied with the content file, and zipped ready to upload.
+## For macOS the engine's app (MAGE-macos.zip beside the editor) becomes the
+## game's app, with the content file inside (MacApp).
 
 ## The engine's programs as a MAGE release names them, by system.
 const PROGRAMS := {"Windows": "MAGE.exe", "Linux": "MAGE.x86_64"}
@@ -14,6 +16,9 @@ const ENDINGS := {"Windows": ".exe", "Linux": ".x86_64"}
 ## The engine for the web: a folder with the page (index.html) and its files.
 const WEB := "Web"
 const WEB_FOLDER := "MAGE-web"
+## The engine for macOS: its app in a zip (a folder would lose the program's right to be started on Windows).
+const MAC := "macOS"
+const MAC_ZIP := "MAGE-macos.zip"
 const STARTABLE := 493  ## a file anyone may read and start (rwxr-xr-x)
 const PLAIN := 420  ## a file anyone may read (rw-r--r--)
 
@@ -23,6 +28,7 @@ static func engine_programs(folder: String = "") -> Dictionary:
 	var out: Dictionary = {}
 	for system: String in PROGRAMS:
 		if FileAccess.file_exists(folder.path_join(PROGRAMS[system])): out[system] = folder.path_join(PROGRAMS[system])
+	if FileAccess.file_exists(folder.path_join(MAC_ZIP)): out[MAC] = folder.path_join(MAC_ZIP)
 	if FileAccess.file_exists(folder.path_join(WEB_FOLDER).path_join("index.html")): out[WEB] = folder.path_join(WEB_FOLDER)
 	return out
 
@@ -117,7 +123,7 @@ static func build(plan: Dictionary) -> Dictionary:
 	var given: Dictionary = plan.get("programs", programs())
 	var made: Dictionary = {}  # system -> its program in the folder
 	for system: String in given:
-		if system == WEB: continue  # a page, not a program: made below
+		if system in [WEB, MAC]: continue  # a page and an app, not a program to copy: made below
 		var program := name + str(ENDINGS.get(system, "." + str(given[system]).get_extension()))
 		if DirAccess.copy_absolute(str(given[system]), folder.path_join(program)) != OK:
 			result.errors.append("The engine's program could not be copied: " + str(given[system]))
@@ -141,6 +147,15 @@ static func build(plan: Dictionary) -> Dictionary:
 				result.errors.append(problem)
 				return result
 			result.zips.append(zip)
+	if given.has(MAC):
+		# The app is made straight into its zip: it cannot be started on this computer anyway.
+		var zip := str(plan.out).path_join(name + "-macos.zip")
+		var problem := MacApp.build(str(given[MAC]), folder.path_join("content.mage"), zip, name, {"README.txt": MacApp.readme_text(name, version, id)})
+		if not problem.is_empty():
+			result.errors.append(problem)
+			return result
+		result.systems.append(MAC)
+		result.zips.append(zip)
 	if given.has(WEB):
 		var problem := build_web(str(given[WEB]), folder.path_join("content.mage"), str(plan.out), name, bool(plan.get("zip", true)), result)
 		if not problem.is_empty():
