@@ -15,6 +15,7 @@ A desktop editor for making content packs for [MAGE](https://github.com/Seaturtl
 - [Stories as blocks](#stories-as-blocks)
 - [The map](#the-map)
 - [Trying it in the game](#trying-it-in-the-game)
+- [Building the game](#building-the-game)
 - [Working beside other packs](#working-beside-other-packs)
 - [Finding and changing across the pack](#finding-and-changing-across-the-pack)
 - [Safety](#safety)
@@ -100,7 +101,7 @@ The editor does not change the engine checkout. It keeps its preferences, recove
 
 | Where | What |
 |---|---|
-| Top bar | **Pack** (new, open, add another pack, import a picture), **Undo / Redo**, **Find anything**, **Create**, **Play**, the check result, and **Save**. The gear holds the theme, the interface size and Reduce motion. |
+| Top bar | **Pack** (new, open, add another pack, import a picture, build the game), **Undo / Redo**, **Find anything**, **Create**, **Play**, the check result, and **Save**. The gear holds the theme, the interface size and Reduce motion. |
 | Library (left) | Everything in your pack by kind, and the other loaded packs folded away. Choose an entry to open it, or drag it into a story, onto the map or onto a matching picker. |
 | Home | Guided tasks, what you worked on with hints about what it still needs, and problems. |
 | Stories | The board: the opened story as a flow, the stories around it as cards. |
@@ -166,7 +167,18 @@ A place stands where the game's own layout puts it: north is up, places joined b
 
 **▶ Play** in the top bar starts the real game on your pack as it is now, unsaved changes included, in its own window: from a starting point of the game, at the selected place, or straight into the story you are working on (**▶ Try it** above the blocks does the same). The story plays for the sample player chosen in the preview. The game uses its own saves and settings for this; your own saves and the other packs are not touched. A pack with problems is not started; the first problem is shown instead.
 
-The game is taken from the engine checkout the editor was started with.
+The game is taken from the engine checkout the editor was started with. A built editor uses the MAGE engine's program lying in the same folder as its own (`MAGE.exe`, `MAGE.x86_64`); an `editor.cfg` beside the editor can name another game program (`program=` under `[game]`).
+
+## Building the game
+
+**Pack → Build the game…** makes the finished game from your pack. You give the game's name (the pack's title is offered), tick the packs that go into it (your pack and the packs it requires are ticked) and choose a folder. Unsaved changes are saved first.
+
+The editor asks the MAGE engine beside it to check the packs and pack them into one content file, `content.mage`, which players cannot open to read or change. A game with problems is not built: the problems are listed. Then the editor makes:
+
+- a folder under the game's name with `content.mage`, the engine's programs under the game's name and a `README.txt` for players
+- one zip for each system to hand out (`My Game-windows.zip`, `My Game-linux.zip`), each with that system's program, `content.mage` and its README
+
+Nothing else is needed: no Godot and no other tool. The game is built for the systems whose engine program lies beside the editor (Windows and Linux today).
 
 ## Working beside other packs
 

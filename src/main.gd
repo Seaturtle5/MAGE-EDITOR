@@ -110,6 +110,7 @@ var back_button: Button
 var forward_button: Button
 var value_uses: ItemList
 var playtest := Playtest.new()
+var build_dialog: GameBuildDialog
 var play_menu: MenuButton
 var find_button: Button
 var help_button: Button
@@ -252,9 +253,9 @@ func _build_ui() -> void:
 	var file_menu := MenuButton.new()
 	file_menu.text = "Pack ▾"
 	file_menu.flat = false
-	file_menu.tooltip_text = "Create or open a pack, add other packs to use their content, import pictures."
+	file_menu.tooltip_text = "Create or open a pack, add other packs to use their content, import pictures, build the finished game."
 	var popup := file_menu.get_popup()
-	for entry: Array in [["New pack…", 0], ["Open pack…", 1], ["Add another pack to use its content…", 2], ["Import a picture…", 3], ["", -1], ["Check pack", 5], ["Save all      Ctrl+S", 6], ["History of changes…", 7], ["Find and replace in story text…      Ctrl+H", 8], ["How the packs depend on each other…", 9], ["", -1], ["Delete the selected content…", 4]]:
+	for entry: Array in [["New pack…", 0], ["Open pack…", 1], ["Add another pack to use its content…", 2], ["Import a picture…", 3], ["", -1], ["Check pack", 5], ["Save all      Ctrl+S", 6], ["History of changes…", 7], ["Find and replace in story text…      Ctrl+H", 8], ["How the packs depend on each other…", 9], ["", -1], ["Build the game…", 10], ["", -1], ["Delete the selected content…", 4]]:
 		if entry[1] < 0: popup.add_separator()
 		else: popup.add_item(entry[0], entry[1])
 	popup.id_pressed.connect(_on_pack_menu)
@@ -568,6 +569,19 @@ func _on_pack_menu(id: int) -> void:
 		7: _show_history()
 		8: actions.find_and_replace()
 		9: actions.show_dependencies()
+		10: _build_game()
+
+## Pack › Build the game…: the finished game is made from the pack's saved
+## files, so changes are saved first.
+func _build_game() -> void:
+	if not _entries_ready(): return
+	if workspace.target.is_empty():
+		_show_error("Open a pack first.")
+		return
+	if workspace.dirty_count() > 0:
+		_save_all()
+		if workspace.dirty_count() > 0: return
+	build_dialog.open(workspace)
 
 func _set_side_panel(open: bool) -> void:
 	side_panel.visible = open
@@ -641,6 +655,8 @@ func _build_dialogs() -> void:
 	add_child(confirm)
 	message = AcceptDialog.new()
 	add_child(message)
+	build_dialog = GameBuildDialog.new()
+	add_child(build_dialog)
 	new_dialog = ConfirmationDialog.new()
 	new_dialog.title = "Create content"
 	new_dialog.dialog_hide_on_ok = false

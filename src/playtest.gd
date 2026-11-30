@@ -12,22 +12,25 @@ static func engine_path() -> String:
 
 ## A built game to try packs in, when no engine checkout is given: MAGE_GAME,
 ## or `program` under [game] in an editor.cfg beside the editor's program (a
-## path relative to that folder). An installed editor ships with one.
+## path relative to that folder), or the MAGE engine's own program lying
+## beside the editor (MAGE.exe, MAGE.x86_64): the editor and the engine in one
+## folder need nothing else.
 static func game_program() -> String:
 	var named := OS.get_environment("MAGE_GAME")
 	if not named.is_empty(): return named
 	var beside := OS.get_executable_path().get_base_dir()
 	var config := ConfigFile.new()
-	if config.load(beside.path_join("editor.cfg")) != OK: return ""
-	named = str(config.get_value("game", "program", ""))
-	return beside.path_join(named) if not named.is_empty() and named.is_relative_path() else named
+	if config.load(beside.path_join("editor.cfg")) == OK:
+		named = str(config.get_value("game", "program", ""))
+		if not named.is_empty(): return beside.path_join(named) if named.is_relative_path() else named
+	return GameBuild.engine_here(beside)
 
 ## Why the game cannot be started, or nothing.
 static func problem() -> String:
 	var path := engine_path()
 	if path.is_empty():
 		var program := game_program()
-		if program.is_empty(): return "The game is not connected. Start the editor with “run.sh --engine PATH” to try your pack in the game."
+		if program.is_empty(): return "The game engine was not found. Put the MAGE engine (%s) in the same folder as the editor to try your pack in the game." % " or ".join(GameBuild.PROGRAMS.values())
 		return "" if FileAccess.file_exists(program) else "The game program was not found: " + program
 	if not FileAccess.file_exists(path.path_join("project.godot")) or not FileAccess.file_exists(path.path_join("ui/main.gd")): return "This engine folder has no game to run: " + path
 	return ""
