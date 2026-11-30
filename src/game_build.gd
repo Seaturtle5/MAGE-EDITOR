@@ -5,10 +5,15 @@ extends RefCounted
 ## one content file (`content.mage`); the game's folder then gets the engine's
 ## programs under the game's name, the content file and a short README, and
 ## beside it one zip is made for each system, to hand out to its players.
+## For the web the engine's page and its files (the folder MAGE-web beside the
+## editor) are copied with the content file, and zipped ready to upload.
 
 ## The engine's programs as a MAGE release names them, by system.
 const PROGRAMS := {"Windows": "MAGE.exe", "Linux": "MAGE.x86_64"}
 const ENDINGS := {"Windows": ".exe", "Linux": ".x86_64"}
+## The engine for the web: a folder with the page (index.html) and its files.
+const WEB := "Web"
+const WEB_FOLDER := "MAGE-web"
 const STARTABLE := 493  ## a file anyone may read and start (rwxr-xr-x)
 const PLAIN := 420  ## a file anyone may read (rw-r--r--)
 
@@ -18,6 +23,7 @@ static func engine_programs(folder: String = "") -> Dictionary:
 	var out: Dictionary = {}
 	for system: String in PROGRAMS:
 		if FileAccess.file_exists(folder.path_join(PROGRAMS[system])): out[system] = folder.path_join(PROGRAMS[system])
+	if FileAccess.file_exists(folder.path_join(WEB_FOLDER).path_join("index.html")): out[WEB] = folder.path_join(WEB_FOLDER)
 	return out
 
 ## The engine's program for this computer in that folder, or nothing.
@@ -38,6 +44,12 @@ static func engine_command() -> Array:
 	if not Playtest.engine_path().is_empty(): return [OS.get_executable_path(), ["--headless", "--path", Playtest.engine_path(), "--"]]
 	var program := Playtest.game_program()
 	return [program, ["--headless", "--"]] if not program.is_empty() and FileAccess.file_exists(program) else []
+
+## Systems in words: "Windows", "Windows and Linux", "Windows, Linux and the web".
+static func systems_words(systems: Array) -> String:
+	var names: Array = systems.map(func(system: String) -> String: return "the web" if system == WEB else system)
+	if names.size() < 2: return "".join(names)
+	return ", ".join(names.slice(0, -1)) + " and " + str(names[-1])
 
 ## A name that can be a file's and a folder's name.
 static func safe_name(name: String) -> String:
@@ -65,7 +77,8 @@ static func needed(target: String, infos: Dictionary) -> Array:
 ## "out": the folder the game's folder is made in, "programs": {system: path}
 ## (programs() by default), "zip": also make the zips (yes by default)}.
 ## Returns {"ok", "errors": [words], "folder", "zips": [one for each system],
-## "content": the engine's report, "systems": [those the game runs on]}.
+## "content": the engine's report, "systems": [those the game runs on],
+## "web": the web game's folder when one was made}.
 ## Takes as long as the engine needs to check the game: call it on a thread.
 static func build(plan: Dictionary) -> Dictionary:
 	var result := {"ok": false, "errors": [], "folder": "", "zips": [], "content": {}, "systems": []}
@@ -104,6 +117,7 @@ static func build(plan: Dictionary) -> Dictionary:
 	var given: Dictionary = plan.get("programs", programs())
 	var made: Dictionary = {}  # system -> its program in the folder
 	for system: String in given:
+		if system == WEB: continue  # a page, not a program: made below
 		var program := name + str(ENDINGS.get(system, "." + str(given[system]).get_extension()))
 		if DirAccess.copy_absolute(str(given[system]), folder.path_join(program)) != OK:
 			result.errors.append("The engine's program could not be copied: " + str(given[system]))
@@ -127,8 +141,44 @@ static func build(plan: Dictionary) -> Dictionary:
 				result.errors.append(problem)
 				return result
 			result.zips.append(zip)
+	if given.has(WEB):
+		var problem := build_web(str(given[WEB]), folder.path_join("content.mage"), str(plan.out), name, bool(plan.get("zip", true)), result)
+		if not problem.is_empty():
+			result.errors.append(problem)
+			return result
 	result.ok = true
 	return result
+
+## The game for the web: the engine's page and its files in `<out>/<name>-web`,
+## with the game's content file and the game's name as the page's title, and a
+## zip with the page at its top, as a web host wants it. Returns what went
+## wrong, or nothing.
+static func build_web(runtime: String, content: String, out: String, name: String, zip_too: bool, result: Dictionary) -> String:
+	var folder := out.path_join(name + "-web")
+	if DirAccess.make_dir_recursive_absolute(folder) != OK: return "The folder could not be made: " + folder
+	var entries: Array = []
+	for file_name: String in DirAccess.get_files_at(runtime):
+		if file_name == "content.mage": continue  # the engine's own example game
+		var target := folder.path_join(file_name)
+		if file_name == "index.html":
+			var page := FileAccess.get_file_as_string(runtime.path_join(file_name)).replace("<title>MAGE</title>", "<title>%s</title>" % name.xml_escape())
+			var file := FileAccess.open(target, FileAccess.WRITE)
+			if file == null: return "The game's page could not be written: " + target
+			file.store_string(page)
+			file.close()
+		elif DirAccess.copy_absolute(runtime.path_join(file_name), target) != OK:
+			return "A file of the engine for the web could not be copied: " + file_name
+		entries.append([file_name, target])
+	if DirAccess.copy_absolute(content, folder.path_join("content.mage")) != OK: return "The content file could not be copied to " + folder
+	entries.append(["content.mage", folder.path_join("content.mage")])
+	result.systems.append(WEB)
+	result["web"] = folder
+	if zip_too:
+		var zip := out.path_join(name + "-web.zip")
+		var problem := zip_files(zip, "", entries)
+		if not problem.is_empty(): return problem
+		result.zips.append(zip)
+	return ""
 
 ## The README a built game gets, for its players.
 static func readme_text(name: String, version: String, id: String, systems: Array) -> String:

@@ -127,7 +127,7 @@ func open(for_workspace: PackWorkspace) -> void:
 	var programs := GameBuild.programs()
 	if GameBuild.engine_command().is_empty(): systems_label.text = "The MAGE engine was not found. Put the engine (%s) in the same folder as the editor, then build." % " or ".join(GameBuild.PROGRAMS.values())
 	elif programs.is_empty(): systems_label.text = "No engine program lies beside the editor: only the content file is made."
-	else: systems_label.text = " and ".join(programs.keys()) + ", with the engine beside the editor."
+	else: systems_label.text = GameBuild.systems_words(programs.keys()) + ": the systems whose engine lies beside the editor."
 	if out_box.text.is_empty(): out_box.text = str(EditorPrefs.read("build", "folder", OS.get_executable_path().get_base_dir().path_join("games")))
 	note.text = ""
 	_working(false)
@@ -203,7 +203,8 @@ static func said(built: Dictionary) -> String:
 	for zip: String in built.get("zips", []): lines.append("To hand out: " + zip.get_file())
 	var systems: Array = built.get("systems", [])
 	lines.append("")
-	lines.append("It runs on %s." % " and ".join(systems) if not systems.is_empty() else "Only the content file was made: no engine program lies beside the editor to go with it.")
+	lines.append("It runs on %s." % GameBuild.systems_words(systems) if not systems.is_empty() else "Only the content file was made: no engine program lies beside the editor to go with it.")
+	if GameBuild.WEB in systems: lines.append("For the web: upload the web zip to a web host (on itch.io, as a game played in the browser). A browser cannot open it from a folder.")
 	return "\n".join(lines)
 
 func _exit_tree() -> void:
