@@ -286,7 +286,7 @@ static func build(plan: Dictionary, progress: Progress = null) -> Dictionary:
 	for system: String in wanted:
 		match system:
 			MAC: jobs.append([system, _make_mac.bind(str(given[system]), content, out, name, version, id, extras, icon)])
-			ANDROID: jobs.append([system, _make_android.bind(str(given[system]), content, out, name, id, key, icon)])
+			ANDROID: jobs.append([system, _make_android.bind(str(given[system]), content, out, name, id, key, icon, version)])
 			WEB: jobs.append([system, _make_web.bind(str(given[system]), content, out, name, zip_too, icon)])
 			_: jobs.append([system, _make_desktop.bind(system, str(given[system]), folder, out, name, version, id, zip_too, extras, icon, str(plan.get("company", "")))])
 	var threads: Array = []
@@ -354,9 +354,9 @@ static func _make_mac(runtime: String, content: String, out: String, name: Strin
 	var problem := MacApp.build(runtime, content, zip, name, beside, GameIcon.icns(icon) if icon != null else PackedByteArray())
 	return {"error": problem} if not problem.is_empty() else {"zips": [zip]}
 
-static func _make_android(runtime: String, content: String, out: String, name: String, id: String, key: Dictionary, icon: Image) -> Dictionary:
+static func _make_android(runtime: String, content: String, out: String, name: String, id: String, key: Dictionary, icon: Image, version: String) -> Dictionary:
 	var package := out.path_join(name + ".apk")
-	var made := AndroidApp.build(runtime, content, package, name, id, key, icon)
+	var made := AndroidApp.build(runtime, content, package, name, id, key, icon, version)
 	if made.has("error"): return {"error": str(made.error)}
 	return {"zips": [package], "android": {"package": made.package, "key": key.folder, "new_key": key.made}}
 

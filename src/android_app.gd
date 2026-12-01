@@ -78,9 +78,10 @@ static func package_id(game_id: String, public_key: PackedByteArray) -> String:
 # --- Building ----------------------------------------------------------------
 
 ## Writes the game's package. `icon` is the game's own icon picture, put in
-## place of the engine's in every size the package holds (GameIcon.android).
+## place of the engine's in every size the package holds (GameIcon.android);
+## `version` is the game's version, put where the engine's was.
 ## Returns {"ok", "package": the app's ID} or {"error"}.
-static func build(runtime: String, content: String, out: String, name: String, game_id: String, key: Dictionary, icon: Image = null) -> Dictionary:
+static func build(runtime: String, content: String, out: String, name: String, game_id: String, key: Dictionary, icon: Image = null, version: String = "") -> Dictionary:
 	var source := FileAccess.open(runtime, FileAccess.READ)
 	if source == null: return {"error": "The engine's Android package could not be opened: " + runtime}
 	var list := entries(source)
@@ -93,6 +94,7 @@ static func build(runtime: String, content: String, out: String, name: String, g
 	var manifest := renamed_manifest(unpacked(source, by_name[MANIFEST]), package)
 	var resources := renamed_resources(unpacked(source, by_name[RESOURCES]), name)
 	if manifest.is_empty() or resources.is_empty(): return {"error": "The engine's Android package is not as expected (its manifest or its names); the app was not made."}
+	manifest = versioned_manifest(manifest, version)  # the game's version, where Android shows it and compares it
 	var pictures: Dictionary = {}
 	if icon != null:
 		var now: Dictionary = {}
@@ -122,6 +124,57 @@ static func renamed_manifest(manifest: PackedByteArray, package: String) -> Pack
 	if old.is_empty(): return PackedByteArray()
 	return restrung(manifest, 8, 4, func(text: String) -> String:
 		return package if text == old else package + text.substr(old.length()) if text.begins_with(old + ".") else text)
+
+## Android's numbers for the two version settings of an app, as its manifest names them.
+const VERSION_CODE := 0x0101021b
+const VERSION_NAME := 0x0101021c
+
+## The number Android compares to tell a newer app from an older one, from a
+## version in words: 1.2.3 is 1020300 (each part two digits; 0 when the
+## version has no number in it).
+static func version_code(version: String) -> int:
+	var parts: Array = []
+	for found: RegExMatch in RegEx.create_from_string("\\d+").search_all(version):
+		if parts.size() < 4: parts.append(mini(int(found.get_string()), 99))
+	if parts.is_empty(): return 0
+	while parts.size() < 4: parts.append(0)
+	return mini(int(parts[0]), 2000) * 1000000 + int(parts[1]) * 10000 + int(parts[2]) * 100 + int(parts[3])
+
+## The manifest with the game's version where the engine's was: the words
+## Android shows for the app, and the number it compares at an update. As it
+## was when the version has no number in it, or the manifest is not laid out
+## as expected.
+static func versioned_manifest(manifest: PackedByteArray, version: String) -> PackedByteArray:
+	var code := version_code(version)
+	var pool := _pool(manifest, 8)
+	if code <= 0 or pool.is_empty(): return manifest
+	var strings := pool_strings(manifest, 8)
+	var out := manifest.duplicate()
+	var names: Dictionary = {}  # Android's number of a setting -> where its name is in the table of strings
+	var shown := ""  # the version's words as they are now
+	var at := 8 + int(pool.size)
+	while at + 8 <= manifest.size():
+		var kind := manifest.decode_u16(at)
+		var head := manifest.decode_u16(at + 2)
+		var size := manifest.decode_u32(at + 4)
+		if size < 8 or head < 8 or at + size > manifest.size(): return manifest
+		if kind == 0x0180:  # the list of the settings' numbers, in the order of their names
+			for index in (size - head) / 4: names[manifest.decode_u32(at + head + index * 4)] = index
+		elif kind == 0x0102:  # the first element is the manifest itself, with the version among its settings
+			if at + head + 20 > manifest.size(): return manifest
+			var first := at + head + manifest.decode_u16(at + head + 8)
+			var each := manifest.decode_u16(at + head + 10)
+			for index in manifest.decode_u16(at + head + 12):
+				var setting := first + index * each
+				if each < 20 or setting + 20 > at + size: return manifest
+				var named := manifest.decode_u32(setting + 4)
+				if names.get(VERSION_CODE, -1) == named and manifest[setting + 15] == 0x10: out.encode_u32(setting + 16, code)
+				elif names.get(VERSION_NAME, -2) == named and manifest[setting + 15] == 0x03 and int(manifest.decode_u32(setting + 16)) < strings.size(): shown = str(strings[manifest.decode_u32(setting + 16)])
+			break
+		at += size
+	if shown.is_empty() or shown == version: return out
+	var changed := restrung(out, 8, 4, func(text: String) -> String: return version if text == shown else text)
+	return changed if not changed.is_empty() else out
 
 ## The app's resources with the game's name where the engine's was.
 static func renamed_resources(resources: PackedByteArray, name: String) -> PackedByteArray:
