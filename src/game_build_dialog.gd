@@ -381,7 +381,7 @@ func open(for_workspace: PackWorkspace) -> void:
 	_fill_extras()
 	var icon := pack_field(game_pack(), "icon")
 	icon_path = workspace.preview_content().image_file(icon) if not icon.is_empty() else ""
-	if icon.is_empty(): icon_label.text = "Icon: the engine's. To give the game its own, choose a picture as Icon on your pack's page."
+	if icon.is_empty(): icon_label.text = "Icon: the engine's. To give the game its own, choose a picture under “The game's icon” on your pack's page."
 	elif icon_path.is_empty(): icon_label.text = "Icon: the picture \"%s\" was not found, so the game gets the engine's icon." % icon
 	else: icon_label.text = "Icon: the picture \"%s\", from your pack's page." % icon
 	if out_box.text.is_empty(): out_box.text = str(EditorPrefs.read("build", "folder", OS.get_executable_path().get_base_dir().path_join("games")))

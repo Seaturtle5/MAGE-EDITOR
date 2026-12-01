@@ -61,6 +61,31 @@ const NUMBER_FIELDS := {
 	"form": ["libido", "scale"],
 	"infection_rules": ["modest cock length", "modest ball size", "modest cunt depth", "modest cunt tightness"]
 }
+## What a pack's own page shows first, in this order.
+const PACK_FIELDS := ["name", "version", "authors", "title", "subtitle", "about", "icon", "logo", "background"]
+## Plain names for fields whose own name is the format's word, by type, with
+## a sentence on what the field is for where that helps.
+const CAPTIONS := {
+	"pack": {
+		"title": ["The game's title", "A pack with a title is a game: the title is shown on the game's first screen and on its window."],
+		"subtitle": ["Line under the title"],
+		"about": ["Line under the menu"],
+		"logo": ["Logo on the first screen"],
+		"background": ["Background of the first screen"],
+		"name": ["The pack's name"],
+		"authors": ["Who made it", "Shown in the game's credits; a built Windows game names them as its maker."],
+		"version": ["Version"],
+		"icon": ["The game's icon", "The picture on the game's window and, in a built game, of its program and apps. A square picture of 512 pixels or more is best."],
+		"requires": ["Packs it needs"],
+		"art": ["How its pictures count"],
+		"loading": ["Picture shown while the game loads"],
+		"loading frames": ["Frames in that picture, side by side"],
+	},
+	"creature": {"hp": ["Health"], "damage": ["Attack damage"], "found in": ["Areas where it is met"]},
+	"character": {"lives at": ["Home"]},
+	"location": {"zone": ["Area"], "exits": ["Ways out"], "items": ["Items lying here"], "map": ["Position on the map"]},
+	"scenario": {"start": ["Starting place"]},
+}
 ## Numbers that may also be a calculation (level * 2).
 const FORMULA_FIELDS := {
 	"captivity": ["escape at"],
@@ -256,6 +281,9 @@ func _refresh() -> void:
 	for key: String in PRIMARY_FIELDS:
 		if d.type == "event" and key in ["found by", "repeat", "requires", "chance", "cooldown", "priority"]: continue
 		if schema.has(key) and (d.fields.has(key) or key in ["name", "description"]): basics.append(key)
+	# A pack's own page is where a game gets its face: its name, version and makers, and
+	# what the game shows of itself, are there whether they are set yet or not.
+	if d.type == "pack": basics.assign(PACK_FIELDS.filter(func(key: String) -> bool: return schema.has(key)))
 	for key: String in keys:
 		if schema[key] in ["script", "menu"] or key in basics: continue
 		if d.type == "event" and key in ["found by", "repeat", "requires", "chance", "cooldown", "priority"]: continue
@@ -715,12 +743,15 @@ func _add_field(key: String, kind: String) -> void:
 	var caption := Label.new()
 	caption.text = {"play": "Story", "requires": "Only if", "repeat": "Can happen", "chance": "Arrival chance (%)", "cooldown": "Arrival cooldown (turns)", "priority": "Priority (lower first)"}.get(key, _caption(key)) if d.type == "event" else _caption(key)
 	if d.type == "item": caption.text = AuthoringCatalog.property(d.type, key, kind).title
+	var plain: Array = CAPTIONS.get(d.type, {}).get(key, [])
+	if not plain.is_empty(): caption.text = plain[0]
 	# One of the game's own lines in the rules: named by when it is said, with a word on that.
 	var said: Array = AuthoringCatalog.RULE_WORDS.get(d.type, {}).get(key, [])
 	if not said.is_empty(): caption.text = said[0]
 	caption.add_theme_font_size_override("font_size", 13)
 	body.add_child(caption)
 	if not said.is_empty(): _event_note(said[1])
+	elif plain.size() > 1: _event_note(plain[1])
 	var field: FscParser.Field = d.fields.get(key)
 	var value := doc.field_value(d, key)
 	if d.type == "item" and key == "infectious":
