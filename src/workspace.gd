@@ -406,6 +406,9 @@ func _load_job(job: Dictionary) -> void:
 				by_pack[folder].append(path)
 				break
 	read.base = build_base(found, job.target_id, by_pack, results)
+	# The map asks every definition once whether its stories change an exit; with a whole
+	# game that takes most of a second, so it is asked here and not when the Map is opened.
+	if read.base != null: MapLayout.changed_exits(read.base)
 	# Where the other packs' stories lead is found here too: on the window's
 	# thread it stops the window for seconds when a whole game arrives.
 	var by_path: Dictionary = {}
@@ -708,6 +711,16 @@ func owner(path: String) -> String:
 			return folder
 	return ""
 
+
+## The rows of one type, in the order they have in `rows` (by ID, then pack).
+## The rows are kept sorted by type, so these lie together and are found by
+## their place: with a whole game loaded, walking every row to pick out one
+## type takes twenty milliseconds, and a page that does it a few times is slow.
+func rows_of_type(type: String) -> Array[Dictionary]:
+	var from := rows.bsearch_custom({"sort": type + ":"}, _row_order, true)
+	var to := from
+	while to < rows.size() and rows[to].def.type == type: to += 1
+	return rows.slice(from, to)
 
 func find_row(path: String, type: String, id: String, mode: String = "define", ordinal: int = 0) -> Dictionary:
 	var key := row_key(path, type, id, mode, ordinal)

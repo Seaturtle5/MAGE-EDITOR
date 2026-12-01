@@ -28,7 +28,8 @@ var cells: Dictionary = {}
 ## The ways drawn in the part that is shown: {a, b, both, door}.
 var ways: Array[Dictionary] = []
 var exits_by_place: Dictionary = {}
-var contents_by_place: Dictionary = {}
+var contents_by_place: Dictionary = {}  ## what contents_of() has worked out since the last refresh
+var _found: Dictionary = {}  ## what refresh() found: items, people and events by place, events by area
 var exit_dialog: ConfirmationDialog
 var direction: OptionButton
 var one_way: CheckButton
@@ -207,7 +208,10 @@ func refresh() -> void:
 	places_by_id.clear()
 	nodes.clear()
 	cells.clear()
+	var timing := Perf.start()
 	var content := workspace.preview_content()
+	Perf.stop("map: content", timing)
+	timing = Perf.start()
 	var event_rows: Dictionary = {}
 	var places: Array[Dictionary] = []
 	var people: Dictionary = {}
@@ -215,8 +219,9 @@ func refresh() -> void:
 	var events_at: Dictionary = {}
 	var events_in: Dictionary = {}
 	var bases: Dictionary = {}
-	for row: Dictionary in workspace.rows:
-		if row.def.type != "location" or row.def.mode not in ["define", "replace"]:
+	var location_rows := workspace.rows_of_type("location")
+	for row: Dictionary in location_rows:
+		if row.def.mode not in ["define", "replace"]:
 			continue
 		var id: String = row.def.id
 		var effective: FscParser.Definition = content.get_def("location", id)
@@ -224,10 +229,11 @@ func refresh() -> void:
 		if not bases.has(id) or row.doc.path == effective_path or (row.doc.writable and row.def.mode == "replace"):
 			if not bases.has(id) or not (bases[id].doc.writable and bases[id].def.mode == "replace"):
 				bases[id] = row
-	for row: Dictionary in workspace.rows:
+	# Only places, characters and events are looked at: each kind's rows lie together.
+	for row: Dictionary in location_rows + workspace.rows_of_type("character") + workspace.rows_of_type("event"):
 		var d: FscParser.Definition = row.def
 		if d.type == "location":
-			if d.mode != "extend" and (not bases.has(d.id) or bases[d.id] != row):
+			if d.mode != "extend" and (not bases.has(d.id) or not is_same(bases[d.id], row)):
 				continue
 			if d.mode != "extend": places.append(row)
 			for item: String in _field(row, "items").split(",", false):
@@ -257,37 +263,34 @@ func refresh() -> void:
 			var display := row.duplicate()
 			display.effective = effective
 			var found := ContentDB.found_by(_field(display, "found by"))
-			for place: String in found.walking + found.travelling:
+			# An event is listed once at a place however many ways it names it. (Each event comes
+			# by here once, so only its own places are remembered: looking a row up in a long list is slow.)
+			var listed: Dictionary = {}
+			var at: Array = found.walking + found.travelling
+			for leaving: Array in found.leaving: at.append(leaving[0])
+			for place: String in at:
+				if listed.has(place): continue
+				listed[place] = true
 				if not events_at.has(place): events_at[place] = []
-				if display not in events_at[place]: events_at[place].append(display)
-			for leaving: Array in found.leaving:
-				if not events_at.has(leaving[0]): events_at[leaving[0]] = []
-				if display not in events_at[leaving[0]]: events_at[leaving[0]].append(display)
+				events_at[place].append(display)
+			listed.clear()
 			for zone: String in found.zones:
+				if listed.has(zone): continue
+				listed[zone] = true
 				if not events_in.has(zone): events_in[zone] = []
-				if display not in events_in[zone]: events_in[zone].append(display)
+				events_in[zone].append(display)
 	for index in places.size():
 		var display: Dictionary = places[index].duplicate()
 		display.effective = content.get_def("location", display.def.id)
 		places[index] = display
-	for row: Dictionary in places:
-		var id: String = row.def.id
-		places_by_id[id] = row
-		var entries: Array[Dictionary] = []
-		for item_id: String in items_by_place.get(id, []):
-			if not item_id.is_empty(): entries.append({"kind": "Item", "id": item_id})
-		for person: Dictionary in people.get(id, []): entries.append({"kind": "Character", "row": person})
-		var seen_events: Dictionary = {}
-		for event: Dictionary in events_at.get(id, []):
-			entries.append({"kind": "At this place", "row": event})
-			seen_events[event.def.id] = true
-		for event: Dictionary in events_in.get(_field(row, "zone"), []):
-			if not seen_events.has(event.def.id):
-				entries.append({"kind": "Zone-wide", "row": event})
-				seen_events[event.def.id] = true
-		contents_by_place[id] = entries
+	for row: Dictionary in places: places_by_id[row.def.id] = row
+	_found = {"items": items_by_place, "people": people, "at": events_at, "in": events_in}
+	Perf.stop("map: what is at each place", timing)
+	timing = Perf.start()
 	# Where the game's own layout puts every place, and on which part of its map.
 	var layout := content.map_layout()
+	Perf.stop("map: the game's layout", timing)
+	timing = Perf.start()
 	groups.clear()
 	for key: String in layout.members:
 		var members: Array = []
@@ -328,8 +331,11 @@ func refresh() -> void:
 		region_picker.set_item_metadata(region_picker.item_count - 1, entry.key)
 		if entry.key == shown_group: region_picker.select(region_picker.item_count - 1)
 	region_picker.visible = groups.size() > 1
+	Perf.stop("map: parts of the map", timing)
+	timing = Perf.start()
 	_draw_group(before == shown_group and not surface.places.is_empty())
 	_render_inspector()
+	Perf.stop("map: drawing", timing)
 
 ## Shows another part of the map.
 func show_group(key: String) -> void:
@@ -352,7 +358,7 @@ func _draw_group(keep_view: bool) -> void:
 	for id: String in entry.get("places", []):
 		var row: Dictionary = places_by_id[id]
 		var zone := _field(row, "zone")
-		var note := _contents_summary(contents_by_place.get(id, []))
+		var note := _contents_summary(contents_of(id))
 		if zone not in ["", "none"]: note = "Area: " + workspace.title_of("zone", zone) + "\n" + note
 		if not row.doc.writable: note += "\nFrom " + str(row.pack)
 		list.append({"id": id, "name": _title(row), "cell": cells[id], "own": row.doc.writable, "fast": "fast travel" in content.list_field(id, "flags"), "note": note})
@@ -608,6 +614,27 @@ func _inspector_label(text: String, parent: Node, size: int = 14) -> void:
 	label.add_theme_font_size_override("font_size", size)
 	parent.add_child(label)
 
+## What is at a place: its items, the people who live there, the events
+## found there and those of its area. Worked out when a place is asked for:
+## for every place of a whole game at once it takes a tenth of a second.
+func contents_of(id: String) -> Array:
+	if contents_by_place.has(id): return contents_by_place[id]
+	var entries: Array[Dictionary] = []
+	if not places_by_id.has(id): return entries
+	for item_id: String in _found.get("items", {}).get(id, []):
+		if not item_id.is_empty(): entries.append({"kind": "Item", "id": item_id})
+	for person: Dictionary in _found.get("people", {}).get(id, []): entries.append({"kind": "Character", "row": person})
+	var seen_events: Dictionary = {}
+	for event: Dictionary in _found.get("at", {}).get(id, []):
+		entries.append({"kind": "At this place", "row": event})
+		seen_events[event.def.id] = true
+	for event: Dictionary in _found.get("in", {}).get(_field(places_by_id[id], "zone"), []):
+		if not seen_events.has(event.def.id):
+			entries.append({"kind": "Zone-wide", "row": event})
+			seen_events[event.def.id] = true
+	contents_by_place[id] = entries
+	return entries
+
 func _contents_summary(entries: Array) -> String:
 	var events := entries.filter(func(entry: Dictionary) -> bool: return entry.has("row") and entry.row.def.type == "event").size()
 	var people := entries.filter(func(entry: Dictionary) -> bool: return entry.kind == "Character").size()
@@ -623,7 +650,7 @@ func _render_inspector() -> void:
 		return
 	var place: Dictionary = places_by_id[inspected_id]
 	_inspector_label(_title(place), inspector, 21)
-	var entries: Array = contents_by_place.get(inspected_id, [])
+	var entries: Array = contents_of(inspected_id)
 	var events := entries.filter(func(entry: Dictionary) -> bool: return entry.has("row") and entry.row.def.type == "event")
 	_inspector_label(_contents_summary(entries), inspector)
 	var add := Button.new()
