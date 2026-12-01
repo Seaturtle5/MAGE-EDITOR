@@ -108,14 +108,31 @@ static func label(text: String, size: int = 16, muted: bool = false) -> Label:
 static func type_name(type: String) -> String:
 	return {"scene": "Story", "menu": "Conversation", "location": "Place", "values": "Saved values"}.get(type, type.capitalize())
 
+## A card to choose: a title, and under it in smaller, quieter words what it is for.
 static func choice(title: String, description: String) -> Button:
 	var button := Button.new()
-	button.text = title + ("\n" + description if not description.is_empty() else "")
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size.y = 68
+	button.custom_minimum_size.y = 64
 	button.theme_type_variation = "ChoiceCard"
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 16
+	box.offset_right = -16
+	box.offset_top = 9
+	box.offset_bottom = -9
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 3)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(box)
+	var head := label(title, 16)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(head)
+	if not description.is_empty():
+		var words := label(description, 13, true)
+		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(words)
+	# The card grows with its words when they wrap.
+	box.minimum_size_changed.connect(func() -> void: button.custom_minimum_size.y = maxf(64.0, box.get_combined_minimum_size().y + 20.0))
 	return button
 
 func set_sections(values: Array[Dictionary], selected: String) -> void:

@@ -57,6 +57,8 @@ var world_canvas: WorldCanvas
 var viewing_world_heading := false
 var new_pack_dialog: NewPackDialog
 var save_first: ConfirmationDialog
+var right_side: HBoxContainer
+var center_split: HSplitContainer
 var save_next: Callable
 var recent_menu: PopupMenu
 var image_file_dialog: FileDialog
@@ -236,10 +238,7 @@ func _build_ui() -> void:
 		find_button.text = "🔍" if compact else "🔍 Find anything"
 		create_button.text = "+" if compact else "+ Create"
 		play_menu.text = "▶" if compact else "▶ Play"
-		if back_button != null:
-			back_button.visible = not compact
-			forward_button.visible = not compact
-			help_button.text = "?" if compact else "? Help"
+		_fit_pages()
 		_refresh_diagnostics()
 		_history_changed()
 	resized.connect(fit)
@@ -368,7 +367,7 @@ func _build_ui() -> void:
 	hint.theme_type_variation = "MutedLabel"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(hint)
-	var center_split := HSplitContainer.new()
+	center_split = HSplitContainer.new()
 	center_split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	split.add_child(center_split)
 	# Centre: the four places.
@@ -387,7 +386,8 @@ func _build_ui() -> void:
 	navigation.add_child(forward_button)
 	var nav_group := ButtonGroup.new()
 	for place: Array in [["🏠 Home", 6, "Start here: tasks, recent work and problems."], ["💬 Stories", 3, "The board of stories and how they connect."], ["🧭 Map", 5, "Places, the paths between them and what happens there."], ["📋 Details", 4, "Everything about the selected content."], ["🔗 Connections", 7, "What leads to the selected content and what it uses, in every pack."]]:
-		var button := _button(place[0], _navigate.bind(place[1]), place[2])
+		var button := _button(place[0], _navigate.bind(place[1]), str(place[0]).get_slice(" ", 1) + ": " + str(place[2]))
+		button.set_meta("words", place[0])
 		button.toggle_mode = true
 		button.button_group = nav_group
 		button.theme_type_variation = "StepButton"
@@ -446,9 +446,24 @@ func _build_ui() -> void:
 		tabs.set_tab_hidden(i, true)
 	category_buttons["Files"].hide()
 	# Right: the selected story as blocks, with its preview.
+	# The right side holds the story's blocks and, when asked for, the lists of values and
+	# problems. A splitter divides two things, so both sit in one box beside the page.
+	right_side = HBoxContainer.new()
+	right_side.add_theme_constant_override("separation", 8)
+	right_side.hide()
+	center_split.add_child(right_side)
+	center_split.dragged.connect(func(offset: int) -> void:
+		# The width the author gave the story's blocks is kept for next time. (The page beside
+		# it takes what is left, so the splitter's offset is the right side's width, counted back.)
+		if not story_editor.visible: return
+		side_editor_width = maxi(int(story_editor.custom_minimum_size.x), -offset - (int(side_panel.custom_minimum_size.x) + 8 if side_panel.visible else 0))
+		_set_preference("layout", "side_editor", side_editor_width))
+	resized.connect(_fit_right_side)
 	story_editor = StoryEditor.new()
-	center_split.add_child(story_editor)
+	story_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_side.add_child(story_editor)
 	story_editor.hide()
+	story_editor.visibility_changed.connect(_fit_right_side)
 	story_editor.changed.connect(_on_canvas_changed)
 	story_editor.problem.connect(_show_error)
 	story_editor.try_requested.connect(func(row: Dictionary) -> void: _play({"start": Playtest.place_for(workspace, row)}, Playtest.story_id(row)))
@@ -468,8 +483,9 @@ func _build_ui() -> void:
 			_refresh_crumbs())
 	side_panel = VBoxContainer.new()
 	side_panel.custom_minimum_size.x = 270
-	center_split.add_child(side_panel)
+	right_side.add_child(side_panel)
 	side_panel.hide()
+	side_panel.visibility_changed.connect(_fit_right_side)
 	side_tabs = TabContainer.new()
 	side_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	side_panel.add_child(side_tabs)
@@ -602,6 +618,50 @@ func _pack_row() -> Dictionary:
 func _open_pack_page() -> void:
 	var pack := _pack_row()
 	if not pack.is_empty(): _open_world_content(pack)
+
+## The least width at which the row of pages keeps its words.
+const PAGES_WITH_WORDS := 560.0
+
+## The row of pages (Home, Stories, Map…) in the room the middle of the window
+## has: with little room the pages keep their icons and lose their words (the
+## words are in their tooltips), and Back and Forward go. That row is what
+## makes the middle wide, so this is what lets the right side open in a
+## window of ordinary size.
+func _fit_pages() -> void:
+	if back_button == null or right_side == null: return
+	var right := -float(center_split.split_offset) + 8.0 if right_side.visible else 0.0
+	var tight := size.x - 276.0 - right < PAGES_WITH_WORDS
+	back_button.visible = not tight
+	forward_button.visible = not tight
+	help_button.text = "?" if tight else "? Help"
+	for key: int in nav_buttons:
+		var page: Button = nav_buttons[key]
+		page.text = str(page.get_meta("words")).get_slice(" ", 0) if tight else str(page.get_meta("words"))
+
+## The share of the window the story's blocks get until the author drags the splitter.
+const SIDE_EDITOR_SHARE := 0.36
+
+## Shows the right side while it has something to show, and gives the story's
+## blocks room to write in: the width the author chose, else a good third of
+## the window.
+func _fit_right_side() -> void:
+	if right_side == null or story_editor == null or side_panel == null: return
+	right_side.visible = story_editor.visible or side_panel.visible
+	if not right_side.visible:
+		_fit_pages()
+		return
+	var wanted := 0.0
+	if story_editor.visible:
+		if side_editor_width < 0: side_editor_width = int(_preference("layout", "side_editor", 0))
+		var kept := float(side_editor_width)
+		wanted += clampf(kept if kept > 0.0 else size.x * SIDE_EDITOR_SHARE, story_editor.custom_minimum_size.x, maxf(story_editor.custom_minimum_size.x, size.x * 0.6))
+	if side_panel.visible: wanted += side_panel.custom_minimum_size.x + (8.0 if story_editor.visible else 0.0)
+	# The page takes what the right side leaves: the offset is the right side's width, counted back from the window's edge.
+	center_split.split_offset = -int(wanted)
+	_fit_pages()
+
+## The width the author gave the story's blocks (0: none yet; -1: not read yet).
+var side_editor_width := -1
 
 func _set_side_panel(open: bool) -> void:
 	side_panel.visible = open
@@ -1268,20 +1328,34 @@ func _refresh_selection() -> void:
 	# The Details page is drawn when it is looked at.
 	if visual_details != null: visual_details.show_definition(workspace, selected, tabs == null or tabs.current_tab == 4)
 	if connections != null: connections.show_content(workspace, selected, tabs != null and tabs.current_tab == 7)
-	if selected.is_empty():
+	_refresh_heading()
+	if not selected.is_empty():
+		_refresh_crumbs()
+		_refresh_content_tools()
+	# The technical views hold whole files: they are filled when looked at.
+	technical_stale = true
+	if tabs != null and tabs.current_tab <= 2: _refresh_technical()
+
+## The line above the page: what the page is about. Home and the whole map
+## are about the pack; the other pages about the chosen content.
+func _refresh_heading() -> void:
+	if heading == null or tabs == null: return
+	detail.tooltip_text = ""
+	if tabs.current_tab == 6:
+		heading.text = "Home"
+		detail.text = "Start a task, continue writing, or check your work."
+	elif tabs.current_tab == 5 and (selected.is_empty() or selected.def.type != "location"):
+		heading.text = "World map"
+		detail.text = "Select a place to see its details and connections."
+	elif selected.is_empty():
 		heading.text = "Choose something to edit"
-		detail.text = "Select a definition from the content browser."
+		detail.text = "Choose content in the library on the left."
 	else:
 		var d: FscParser.Definition = selected.def
 		var doc: PackDocument = selected.doc
 		heading.text = Wording.icon(d.type) + " " + Wording.title(selected)
 		detail.text = Wording.name(d.type).capitalize() + ("   ·   from the pack “%s”, read-only" % selected.pack if not doc.writable else "")
 		detail.tooltip_text = "Technical ID: %s\n%s, line %d" % [d.id, doc.path, d.line]
-		_refresh_crumbs()
-		_refresh_content_tools()
-	# The technical views hold whole files: they are filled when looked at.
-	technical_stale = true
-	if tabs != null and tabs.current_tab <= 2: _refresh_technical()
 
 var technical_stale := false
 
@@ -2052,7 +2126,7 @@ func _show_connections(row: Dictionary) -> void:
 	_navigate(7)
 	if row.is_empty():
 		heading.text = "Connections"
-		detail.text = "Choose something in the library."
+		detail.text = "Loose ends of your pack. Choose something in the library to see what leads to it."
 
 ## The row of buttons for the selected content: uses, rename, duplicate, delete.
 func _refresh_content_tools() -> void:
@@ -2153,13 +2227,11 @@ func _on_tab_changed(index: int) -> void:
 		_show_error("Apply your edited entries before leaving this section.")
 	elif index == 5 and world_canvas != null:
 		viewing_world_heading = selected.is_empty() or selected.def.type != "location"
-		if viewing_world_heading:
-			heading.text = "World map"
-			detail.text = "Select a place to see its details and connections."
 		world_canvas.refresh()
 	elif viewing_world_heading:
 		viewing_world_heading = false
 		_refresh_selection()
+	_refresh_heading()
 
 func _open_reference_definition(index: int) -> void:
 	if not _entries_ready():
@@ -2298,10 +2370,8 @@ func _navigate(index: int) -> void:
 	if not _entries_ready(): return
 	if index == 3: tabs.set_tab_hidden(3, false)
 	tabs.current_tab = index
-	if index == 6:
-		home.refresh(workspace)
-		heading.text = "Home"
-		detail.text = "Start a task, continue writing, or check your work."
+	if index == 6: home.refresh(workspace)
+	_refresh_heading()
 	_refresh_crumbs()
 
 func _start_task(template: Dictionary) -> void:

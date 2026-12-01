@@ -315,6 +315,9 @@ func _block(entry: Dictionary, host: VBoxContainer, in_fight: bool) -> void:
 			_container(entry, host, true)
 		_: _leaf(entry, host)
 
+## A condition with more letters than this is written under "Only if", not beside it.
+const LONG_CONDITION := 26
+
 func _panel(entry: Dictionary, host: VBoxContainer, container: bool) -> VBoxContainer:
 	var panel := DropPanel.new()
 	panel.split = not container
@@ -353,16 +356,22 @@ func _bar(entry: Dictionary, body: VBoxContainer, icon: String) -> HBoxContainer
 	handle.disabled = not movable
 	handle.tooltip_text = "Drag to move. Hold Ctrl to copy. The ⋯ menu moves blocks from the keyboard." if movable else "This part stays with its block."
 	handle.payload = {"mage_kind": "block", "path": row.doc.path, "snapshot": snapshot, "key": unit.key}
+	# The handle and the icon stay at the block's first line: beside a long passage they would
+	# otherwise sit in its middle, out of sight.
+	handle.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	bar.add_child(handle)
 	var symbol := Label.new()
 	symbol.text = icon
-	symbol.custom_minimum_size.x = 22
+	symbol.custom_minimum_size = Vector2(22, 26)
+	symbol.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	symbol.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	bar.add_child(symbol)
 	return bar
 
 func _finish(entry: Dictionary, body: VBoxContainer, bar: HBoxContainer) -> void:
 	var more := _icon("⋯", "More: edit, duplicate, move, wrap in a condition, remove, explain.")
 	more.pressed.connect(func() -> void: _open_menu(entry, more))
+	more.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	bar.add_child(more)
 	if show_line.button_pressed:
 		var raw := AuthoringLayout.label(row.doc.lines()[int(entry.line) - 1].strip_edges(), 12)
@@ -446,6 +455,7 @@ func _leaf(entry: Dictionary, host: VBoxContainer) -> void:
 			if writable:
 				var write := _icon("✎", "Write (or double-click the text)")
 				write.pressed.connect(func() -> void: _write(entry))
+				write.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 				bar.add_child(write)
 			_finish(entry, body, bar)
 		"effect":
@@ -543,6 +553,7 @@ func _container(entry: Dictionary, host: VBoxContainer, in_fight: bool) -> void:
 	fold.pressed.connect(func() -> void:
 		folded[entry.key] = not closed
 		refresh())
+	fold.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	bar.add_child(fold)
 	bar.move_child(fold, 1)
 	match str(node.kind):
@@ -571,8 +582,19 @@ func _container(entry: Dictionary, host: VBoxContainer, in_fight: bool) -> void:
 				otherwise.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				bar.add_child(otherwise)
 			else:
-				bar.add_child(_plain("Only if" if first else "Otherwise, if", true))
-				bar.add_child(_link(_lower(BlockCatalog.condition_sentence(words, workspace)), func() -> void: _edit_condition(entry), "Change this condition"))
+				var sentence := _lower(BlockCatalog.condition_sentence(words, workspace))
+				var link := _link(sentence, func() -> void: _edit_condition(entry), "Change this condition")
+				if sentence.length() > LONG_CONDITION:
+					# A long condition gets the line below "Only if" to itself, at the box's whole width.
+					var column := VBoxContainer.new()
+					column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					column.add_theme_constant_override("separation", 0)
+					column.add_child(_plain("Only if" if first else "Otherwise, if", true))
+					column.add_child(link)
+					bar.add_child(column)
+				else:
+					bar.add_child(_plain("Only if" if first else "Otherwise, if", true))
+					bar.add_child(link)
 			var badge := Label.new()
 			badge.add_theme_font_size_override("font_size", 12)
 			bar.add_child(badge)
