@@ -536,7 +536,8 @@ func _fill_extras() -> void:
 
 func plan() -> Dictionary:
 	return {"name": name_box.text, "packs": chosen_packs(), "out": out_box.text.strip_edges(), "zip": zip_box.button_pressed, "keep_folder": keep_box.button_pressed,
-		"engine": engine(), "programs": GameBuild.programs(engine()), "systems": chosen_systems(), "extras": extras.duplicate(), "icon": icon_path}
+		"engine": engine(), "programs": GameBuild.programs(engine()), "systems": chosen_systems(), "extras": extras.duplicate(), "icon": icon_path,
+		"company": pack_field(game_pack(), "authors")}
 
 func _working(on: bool) -> void:
 	get_ok_button().disabled = on or GameBuild.engine_command(engine()).is_empty()

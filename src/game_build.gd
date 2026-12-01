@@ -203,7 +203,8 @@ static func _say_engine_step(said: Dictionary, progress: Progress) -> void:
 ## programs; all by default], "zip": also make the zips (yes by default),
 ## "keep_folder": keep the game's folder beside the zips (yes by default; it
 ## always stays when no zips are made), "extras": [files to put beside the
-## game's program], "icon": a picture file for the game's icon}.
+## game's program], "icon": a picture file for the game's icon, "company":
+## who made the game (shown by Windows among a program's details)}.
 ## Returns {"ok", "errors": [words], "problems": the content's problems as the
 ## engine found them [{"path", "line", "message"}], "folder", "out", "zips":
 ## [one for each system], "content": the engine's report, "systems": [those
@@ -287,7 +288,7 @@ static func build(plan: Dictionary, progress: Progress = null) -> Dictionary:
 			MAC: jobs.append([system, _make_mac.bind(str(given[system]), content, out, name, version, id, extras, icon)])
 			ANDROID: jobs.append([system, _make_android.bind(str(given[system]), content, out, name, id, key, icon)])
 			WEB: jobs.append([system, _make_web.bind(str(given[system]), content, out, name, zip_too, icon)])
-			_: jobs.append([system, _make_desktop.bind(system, str(given[system]), folder, out, name, version, id, zip_too, extras, icon)])
+			_: jobs.append([system, _make_desktop.bind(system, str(given[system]), folder, out, name, version, id, zip_too, extras, icon, str(plan.get("company", "")))])
 	var threads: Array = []
 	for job: Array in jobs:
 		var thread := Thread.new()
@@ -324,14 +325,15 @@ static func build(plan: Dictionary, progress: Progress = null) -> Dictionary:
 
 ## A computer's game: the engine's program under the game's name in the game's
 ## folder, and its zip (program, content, README and the extra files).
-static func _make_desktop(system: String, program_from: String, folder: String, out: String, name: String, version: String, id: String, zip_too: bool, extras: Array, icon: Image) -> Dictionary:
+static func _make_desktop(system: String, program_from: String, folder: String, out: String, name: String, version: String, id: String, zip_too: bool, extras: Array, icon: Image, company: String) -> Dictionary:
 	var made := {"zips": [], "notes": []}
 	var program := name + str(ENDINGS.get(system, "." + program_from.get_extension()))
 	var target := folder.path_join(program)
 	if DirAccess.copy_absolute(program_from, target) != OK: return {"error": "The engine's program could not be copied: " + program_from}
 	if system != "Windows": FileAccess.set_unix_permissions(target, STARTABLE)
-	elif icon != null:
-		var problem := WindowsIcon.apply(target, icon)
+	else:
+		# Windows shows a program's own name, version and icon: the game's, not the engine's.
+		var problem := WindowsProgram.dress(target, name, version, company, icon)
 		if not problem.is_empty(): made.notes.append(problem)
 	made["program"] = target
 	if zip_too:

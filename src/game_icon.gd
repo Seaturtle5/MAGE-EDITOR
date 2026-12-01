@@ -3,7 +3,7 @@ extends RefCounted
 ## A game's own icon, made from one picture (the game pack's `icon:`), in the
 ## form each system wants: PNG files for a web page, a Mac's icon file (.icns),
 ## the pictures of an Android app's icon. Windows keeps its icon inside the
-## program (a build changes it there, see WindowsIcon); a Linux program has
+## program (a build changes it there, see WindowsProgram); a Linux program has
 ## none of its own, and the game shows the icon on its window when it runs.
 
 ## A Mac icon's pictures: their names in the file and their sizes.
