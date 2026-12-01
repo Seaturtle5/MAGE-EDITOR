@@ -1347,6 +1347,7 @@ var _uses_revision := -1
 var _use_files: Dictionary = {}
 var _use_blocks: Dictionary = {}
 static var _use_token := RegEx.create_from_string("[a-z0-9_][a-z0-9_-]*")
+static var _use_dotted := RegEx.create_from_string("[a-z0-9_][a-z0-9_-]*(?:\\.[a-z0-9_][a-z0-9_-]*)+")
 
 ## Every word of a definition's block that could name content:
 ## {lines: [[line offset, text]], words: {word: [indexes into lines]}}.
@@ -1365,6 +1366,12 @@ func _block_words(block: String) -> Dictionary:
 		for matched: RegExMatch in _use_token.search_all(code):
 			# In "adam.trust" only the owner is content; "trust" is its value.
 			if matched.get_start() > 0 and code[matched.get_start() - 1] == ".": continue
+			var word := matched.get_string()
+			if not out.words.has(word): out.words[word] = [at]
+			elif out.words[word][-1] != at: out.words[word].append(at)
+			any = true
+		# A story named after its owner ("wren.about_woods") is meant by the whole name.
+		for matched: RegExMatch in _use_dotted.search_all(code):
 			var word := matched.get_string()
 			if not out.words.has(word): out.words[word] = [at]
 			elif out.words[word][-1] != at: out.words[word].append(at)
