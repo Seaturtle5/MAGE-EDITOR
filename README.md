@@ -1,10 +1,10 @@
 # MAGE:EDITOR
 
-A desktop editor for making content packs for [MAGE](https://github.com/Seaturtle5/MAGE), the Modular Adventure Game Engine, without learning its content format. You write stories, build what happens from plain sentences, draw the map and try the result in the real game. The editor writes ordinary pack files and checks them with the game engine itself.
+The editor for games made with [MAGE](https://github.com/Seaturtle5/MAGE), the Modular Adventure Game Engine. You make a whole game here without learning the engine's content format: write stories, build what happens from plain sentences, draw the map, try the result in the real game, and build the finished game for Windows, Linux, macOS, Android and the web. The editor writes ordinary pack files and checks them with the game engine itself.
 
 ![A story drawn as a flow: what starts it, its actions, a check with a way out for each answer; the chosen check is outlined in the blocks on the right](docs/images/board.png)
 
-**It is in development.** Every kind of content the engine runs can be made and changed here, and it has been tried on a game of sixty packs, but few authors have used it yet and there is no installer. What is still missing is listed under [Not finished](#not-finished).
+**It is young.** Every kind of content the engine runs can be made and changed here, and it has been tried on a game of sixty packs, but few authors have used it yet. It has been run on Linux; the Windows program is built on Linux and has not been tried by us on Windows. What is still missing is listed under [Not finished](#not-finished).
 
 ## Contents
 
@@ -81,11 +81,25 @@ Details has a page for every kind of content: characters, creatures, items, plac
 
 ## Getting started
 
+### From the downloads
+
+Take the editor from [Releases](https://github.com/Seaturtle5/MAGE-EDITOR/releases) and the engine of the same version from [MAGE's Releases](https://github.com/Seaturtle5/MAGE/releases), and unpack both into one folder:
+
+```
+MAGE Editor.exe      or MAGE Editor.x86_64 on Linux
+MAGE.exe             or MAGE.x86_64: the engine
+packs/               your packs; the engine's example game is here
+```
+
+Start `MAGE Editor`. Nothing else is needed: no Godot and no other tool. **Play** starts the engine beside the editor, and **Pack › Build the game** makes the finished game with it.
+
+### From this repository
+
 You need:
 
 - [Godot 4.7](https://godotengine.org/download)
 - Python 3
-- a checkout of [MAGE](https://github.com/Seaturtle5/MAGE), on its current `main` branch (the editor uses the engine's own reader and checker, and needs a version newer than 1.0.0)
+- a checkout of [MAGE](https://github.com/Seaturtle5/MAGE), on its current `main` branch (the editor uses the engine's own reader and checker, and needs the same version of it)
 
 Then, in this folder:
 
@@ -259,13 +273,12 @@ Every drag has a menu or a key that does the same.
 
 ## Not finished
 
-- There is no installer: the editor is started from a checkout with Godot and Python, as described above. It has been run on Linux only.
-- A few number fields of the game's rules take a calculation as a short typed formula, and the roles and change texts of saved values cannot be changed.
-- The values the game keeps by itself (the turn, the last check's roll, the item being used, a first visit to a place …) are typed by name; the value picker lists your saved values and the player's.
+- There is no installer and no program for macOS: the downloads are a program for Windows and one for Linux. It has been run on Linux only.
+- Games built for macOS, Android and the web are made on your own system from the engine's files; we have not yet run them on a Mac, a phone or a web server.
+- The roles and change texts of saved values cannot be changed.
 - In the writing window, variations and conditional words are written as marked text, not as panels; there is no spell check.
 - The map does not set a region's travel order or map grid; a door that leads into an area is set in the door's details. Exits that stories make in play are placed by the game's layout but not drawn as paths.
 - The board draws the flow of one story at a time; a part of the flow is changed in the side editor, not on the board.
-- Playing in the game does not lead back to the block that was played, and the sample player's body form is not passed on.
 - With very many packs loaded (several thousand pieces of content), the preview under the blocks updates when you ask. A check of your own pack does not look again at the other packs' stories: a problem your change causes in another pack's story shows after **Check**.
 - A board of every story of a large game is not drawn: beyond 150 cards the board shows the first ones and says how many are left out.
 

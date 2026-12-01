@@ -24,8 +24,8 @@ const NEW := "+"
 static func available(workspace: PackWorkspace, include_game: bool = false) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var game := include_game or workspace.pack_paths.any(func(path: String) -> bool: return workspace.manifest(path).get("id") == "core-mechanics")
-	for folder: String in ["generic", "flexible_survival"]:
-		if folder == "flexible_survival" and not game: continue
+	for folder: String in ["generic", "game"]:
+		if folder == "game" and not game: continue
 		var root := "res://src/templates/" + folder
 		var directory := DirAccess.open(root)
 		if directory == null: continue
@@ -246,7 +246,7 @@ static func create(template: Dictionary, answers: Dictionary, workspace: PackWor
 	for diagnostic: Dictionary in workspace.diagnostics:
 		if diagnostic.severity == "error": previous_errors.append(diagnostic.message)
 	var error := workspace.transaction("Create " + (str(filled.name) if not str(filled.name).is_empty() else str(template.title)), func() -> String:
-		if template.family == "flexible_survival":
+		if template.family == "game":
 			for path: String in workspace.pack_paths:
 				if workspace.manifest(path).get("id") == "core-mechanics":
 					var issue := workspace.add_requirement("core-mechanics")
