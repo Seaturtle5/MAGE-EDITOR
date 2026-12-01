@@ -547,7 +547,7 @@ func _ask_door(place: Dictionary, exit: Dictionary) -> void:
 
 ## A picker for the area or region of a place, with a way to make a new one.
 func _place_setting(place: Dictionary, key: String, type: String, caption: String, none: String) -> void:
-	_inspector_label(caption, inspector, 13)
+	_caption(caption)
 	var picker := PickerButton.new()
 	picker.workspace = workspace
 	picker.drop_kinds = [type]
@@ -640,31 +640,66 @@ func _contents_summary(entries: Array) -> String:
 	var people := entries.filter(func(entry: Dictionary) -> bool: return entry.kind == "Character").size()
 	return "Events %d · People %d · Items %d" % [events, people, entries.size() - events - people]
 
+## A caption over a part of the place's panel.
+func _caption(text: String) -> void:
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 6
+	inspector.add_child(gap)
+	var label := Label.new()
+	label.text = text
+	label.theme_type_variation = "MutedLabel"
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", 13)
+	inspector.add_child(label)
+
+## A quiet line of words in the place's panel.
+func _note(text: String) -> void:
+	var label := AuthoringLayout.label(text, 13, true)
+	inspector.add_child(label)
+
+## What an event of a place is, in one line: when it happens, how often, and what holds it back.
+func _event_words(event: Dictionary) -> String:
+	var parts: Array[String] = [EventTriggers.describe(workspace, _field(event, "found by")).get_slice("\nOR ", 0)]
+	var repeat := _field(event, "repeat")
+	parts.append({"": "once", "once": "once", "always": "every time", "until resolved": "until a story finishes it"}.get(repeat, repeat))
+	var requirement := _field(event, "requires")
+	if not requirement.is_empty(): parts.append("only if " + StoryFlow._lower(EventTriggers.describe_condition(workspace, requirement)))
+	if _field(event, "active") == "no": parts.append("off until a story turns it on")
+	if _field(event, "replaces trip") == "yes": parts.append("takes the place of the trip")
+	if not event.doc.writable: parts.append("from %s, read-only" % str(event.pack))
+	return " · ".join(parts)
+
+## The chosen place, in the order an author asks: where it leads, what happens
+## there, who and what is there, and last how the game keeps it.
 func _render_inspector() -> void:
 	for child: Node in inspector.get_children():
 		inspector.remove_child(child)
 		child.queue_free()
 	if not places_by_id.has(inspected_id):
 		_inspector_label("What happens here?", inspector, 20)
-		_inspector_label("Click a place on the map to see its events, people, items and ways out.", inspector)
+		_inspector_label("Click a place on the map to see its ways out, what happens there, and who and what is there.", inspector)
 		return
 	var place: Dictionary = places_by_id[inspected_id]
-	_inspector_label(_title(place), inspector, 21)
 	var entries: Array = contents_of(inspected_id)
 	var events := entries.filter(func(entry: Dictionary) -> bool: return entry.has("row") and entry.row.def.type == "event")
-	_inspector_label(_contents_summary(entries), inspector)
-	var add := Button.new()
-	add.text = "+ Add event here"
-	add.pressed.connect(func() -> void: event_requested.emit(place))
-	inspector.add_child(add)
+	var head := HBoxContainer.new()
+	inspector.add_child(head)
+	var name_label := AuthoringLayout.label(_title(place), 21)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
 	var edit := Button.new()
-	edit.text = "Place details"
+	edit.text = "Its details ›"
+	edit.theme_type_variation = "Ghost"
+	edit.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	edit.tooltip_text = "Open everything about this place: its name, what the player reads there, its picture."
 	edit.pressed.connect(func() -> void: open_requested.emit(place))
-	inspector.add_child(edit)
+	head.add_child(edit)
 	# The ways out, in words: each leads to its place, also on another part of the map.
-	_inspector_label("WAYS OUT", inspector, 13)
+	_caption("WAYS OUT")
 	var out: Array = exits_by_place.get(inspected_id, [])
-	if out.is_empty(): _inspector_label("None yet. Drag from this place to another on the map.", inspector, 13)
+	if out.is_empty(): _note("None yet. Drag from this place to another on the map.")
+	var doors: Dictionary = {}
+	var open_ways: Array = []
 	for exit: Dictionary in out:
 		var line := HBoxContainer.new()
 		inspector.add_child(line)
@@ -687,84 +722,82 @@ func _render_inspector() -> void:
 			drop.tooltip_text = "Remove this way. The way back, if there is one, stays."
 			drop.pressed.connect(func() -> void: _remove_exit_entry(exit))
 			line.add_child(drop)
+		var door := RegEx.create_from_string("\\bdoor ([a-z0-9_]+)").search(str(exit.text))
+		if door != null: doors[door.get_string(1)] = str(exit.direction)
+		elif exit.row.doc.writable and places_by_id.has(target): open_ways.append(exit)
+	for id: String in doors:
+		for row: Dictionary in workspace.rows_of_type("door"):
+			if row.def.id != id or row.def.mode == "extend": continue
+			var open_door := Button.new()
+			var state := _field(row, "locked")
+			open_door.text = "🚪 %s, %s  ·  %s" % [_title(row), str(doors[id]), "locked" if state == "yes" else ("open" if state in ["", "no"] else "locked when a condition holds")]
+			open_door.tooltip_text = "Open the door's details: its name, lock and what the player reads."
+			open_door.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			open_door.clip_text = true
+			open_door.pressed.connect(func() -> void: open_requested.emit(row))
+			inspector.add_child(open_door)
+	# One button for a door, whichever way it goes on: both sides of the way are changed.
+	if not open_ways.is_empty():
+		var add_door := Button.new()
+		add_door.theme_type_variation = "AddRow"
+		add_door.clip_text = true
+		inspector.add_child(add_door)
+		if open_ways.size() == 1:
+			add_door.text = "+ Door on the way %s to %s" % [str(open_ways[0].direction), _title(places_by_id[str(open_ways[0].target)])]
+			add_door.tooltip_text = "Make a door for this way. It is added on both sides."
+			add_door.pressed.connect(func() -> void: _ask_door(place, open_ways[0]))
+		else:
+			add_door.text = "+ Door on a way…"
+			add_door.tooltip_text = "Make a door for one of the ways out. It is added on both sides of the way."
+			var which := PopupMenu.new()
+			for index in open_ways.size(): which.add_item("%s, to %s" % [str(open_ways[index].direction).capitalize(), _title(places_by_id[str(open_ways[index].target)])], index)
+			which.id_pressed.connect(func(index: int) -> void: _ask_door(place, open_ways[index]))
+			add_door.add_child(which)
+			add_door.pressed.connect(func() -> void: which.popup(Rect2i(Vector2i(add_door.get_screen_position()) + Vector2i(0, int(add_door.size.y)), Vector2i(int(add_door.size.x), 0))))
+	_caption("WHAT HAPPENS HERE")
+	if events.is_empty(): _note("Nothing yet: no event is found at this place or while exploring its area.")
+	for entry: Dictionary in events:
+		var event: Dictionary = entry.row
+		var card := AuthoringLayout.choice(_title(event), _event_words(event))
+		card.custom_minimum_size.y = 52
+		card.tooltip_text = "Open this event: when it happens and what it plays." + ("" if str(entry.kind) == "At this place" else "\nIt is found anywhere in this place's area.")
+		card.pressed.connect(func() -> void: open_requested.emit(event))
+		inspector.add_child(card)
+	var add := Button.new()
+	add.text = "+ Something happens here"
+	add.theme_type_variation = "AddRow"
+	add.tooltip_text = "A new event at this place: an opening, then what the player can do."
+	add.pressed.connect(func() -> void: event_requested.emit(place))
+	inspector.add_child(add)
+	_caption("PEOPLE AND ITEMS HERE")
+	var others := entries.filter(func(entry: Dictionary) -> bool: return not (entry.has("row") and entry.row.def.type == "event"))
+	if others.is_empty(): _note("Nobody lives here and nothing lies here yet. Drag a person or an item from the library onto the place.")
+	for entry: Dictionary in others:
+		var content: Dictionary = entry.get("row", {})
+		if content.is_empty():
+			for candidate: Dictionary in workspace.rows_of_type("item"):
+				if candidate.def.id == entry.get("id", "") and candidate.def.mode == "define":
+					content = candidate
+					break
+		var button := Button.new()
+		button.text = Wording.icon("character" if str(entry.kind) == "Character" else "item") + " " + (_title(content) if not content.is_empty() else str(entry.get("id", "Unknown")))
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.clip_text = true
+		button.disabled = content.is_empty()
+		button.tooltip_text = "Open its details."
+		button.pressed.connect(func() -> void: open_requested.emit(content))
+		inspector.add_child(button)
+	# How the game keeps the place: asked for least, so it comes last.
+	_place_setting(place, "zone", "zone", "AREA: WHAT IS FOUND AND MET WHILE EXPLORING HERE", "No area: nothing to explore")
+	_place_setting(place, "region", "region", "REGION: ITS PART OF THE MAP AND TRAVEL LIST", "The region of the nearest place that has one")
+	_caption("ON THE MAP")
 	if nodes.get(inspected_id, "") != OFF_MAP:
 		var by_hand := not _field(place, "map").is_empty()
-		_inspector_label("ON THE MAP", inspector, 13)
-		_inspector_label("Placed by hand at %s. The places joined to it by north, south, east or west follow it." % _field(place, "map") if by_hand else "Placed by the game from its ways. Ctrl-drag it on the map to give it a position of its own.", inspector, 13)
+		_note("Placed by hand at %s. The places joined to it by north, south, east or west follow it." % _field(place, "map") if by_hand else "Placed by the game from its ways. Ctrl-drag it on the map to give it a position of its own.")
 		if by_hand and place.doc.writable:
 			var release := Button.new()
 			release.theme_type_variation = "AddRow"
 			release.text = "Let the game place it"
 			release.pressed.connect(func() -> void: _move_place(inspected_id, Vector2i.ZERO, true))
 			inspector.add_child(release)
-	else:
-		_inspector_label("This place is kept off the game's map.", inspector, 13)
-	_place_setting(place, "zone", "zone", "AREA: WHAT IS FOUND AND MET WHILE EXPLORING HERE", "No area: nothing to explore")
-	_place_setting(place, "region", "region", "REGION: ITS PART OF THE MAP AND TRAVEL LIST", "The region of the nearest place that has one")
-	var doors: Dictionary = {}
-	for exit: Dictionary in exits_by_place.get(inspected_id, []):
-		var named := RegEx.create_from_string("\\bdoor ([a-z0-9_]+)").search(str(exit.text))
-		if named != null: doors[named.get_string(1)] = str(exit.direction)
-	# A way out without a door can get one: both sides of the way are changed.
-	for exit: Dictionary in exits_by_place.get(inspected_id, []):
-		if "door " in str(exit.text) or not exit.row.doc.writable or not places_by_id.has(str(exit.target)): continue
-		var add_door := Button.new()
-		add_door.theme_type_variation = "AddRow"
-		add_door.text = "+ Door on the way %s to %s" % [str(exit.direction), _title(places_by_id[str(exit.target)])]
-		add_door.tooltip_text = "Make a door for this way. It is added on both sides."
-		add_door.clip_text = true
-		add_door.pressed.connect(func() -> void: _ask_door(place, exit))
-		inspector.add_child(add_door)
-	if not doors.is_empty(): _inspector_label("DOORS", inspector, 13)
-	for id: String in doors:
-		for row: Dictionary in workspace.rows:
-			if row.def.type != "door" or row.def.id != id or row.def.mode == "extend": continue
-			var open_door := Button.new()
-			var state := _field(row, "locked")
-			open_door.text = "🚪 %s, %s  ·  %s" % [_title(row), str(doors[id]), "locked" if state == "yes" else ("open" if state in ["", "no"] else "locked when a condition holds")]
-			open_door.tooltip_text = "Open the door's details: its name, lock and what the player reads."
-			open_door.clip_text = true
-			open_door.pressed.connect(func() -> void: open_requested.emit(row))
-			inspector.add_child(open_door)
-	_inspector_label("EVENTS", inspector, 13)
-	if events.is_empty():
-		_inspector_label("No automatic events are associated with this place or its zone.", inspector)
-	for entry: Dictionary in events:
-		var event: Dictionary = entry.row
-		var panel := PanelContainer.new()
-		inspector.add_child(panel)
-		var card := VBoxContainer.new()
-		panel.add_child(card)
-		_inspector_label(_title(event), card, 17)
-		_inspector_label(str(entry.kind) + " · " + ("Your pack" if event.doc.writable else "Reference"), card, 12)
-		_inspector_label(EventTriggers.describe(workspace, _field(event, "found by")), card)
-		var requirement := _field(event, "requires")
-		_inspector_label("Only if: " + EventTriggers.describe_condition(workspace, requirement), card)
-		var repeat := _field(event, "repeat")
-		_inspector_label("Repeat: " + {"": "Once", "once": "Once", "always": "Whenever eligible", "until resolved": "Until the story resolves it"}.get(repeat, repeat), card)
-		var found := ContentDB.found_by(_field(event, "found by"))
-		if not found.walking.is_empty() or not found.travelling.is_empty():
-			_inspector_label("Arrival: %s chance · %s turn cooldown" % [_field(event, "chance") if not _field(event, "chance").is_empty() else "100%", _field(event, "cooldown") if not _field(event, "cooldown").is_empty() else "0"], card)
-		if _field(event, "active") == "no":
-			_inspector_label("Inactive until another story enables it", card)
-		if _field(event, "replaces trip") == "yes":
-			_inspector_label("Replaces the fast-travel trip", card)
-		var open := Button.new()
-		open.text = "Open event setup" if event.doc.writable else "View event setup"
-		open.pressed.connect(func() -> void: open_requested.emit(event))
-		card.add_child(open)
-	_inspector_label("PEOPLE & ITEMS", inspector, 13)
-	for entry: Dictionary in entries:
-		if entry.has("row") and entry.row.def.type == "event": continue
-		var content: Dictionary = entry.get("row", {})
-		if content.is_empty():
-			for candidate: Dictionary in workspace.rows:
-				if candidate.def.type == "item" and candidate.def.id == entry.get("id", "") and candidate.def.mode == "define":
-					content = candidate
-					break
-		var button := Button.new()
-		button.text = str(entry.kind) + " · " + (_title(content) if not content.is_empty() else str(entry.get("id", "Unknown")))
-		button.clip_text = true
-		button.disabled = content.is_empty()
-		button.pressed.connect(func() -> void: open_requested.emit(content))
-		inspector.add_child(button)
+	else: _note("This place is kept off the game's map.")
