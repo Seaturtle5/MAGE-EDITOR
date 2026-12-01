@@ -63,6 +63,7 @@ var save_next: Callable
 var recent_menu: PopupMenu
 var image_file_dialog: FileDialog
 var picture_import: PictureImport
+var missing_pictures: MissingPictures
 var side_panel: VBoxContainer
 var side_tabs: TabContainer
 var side_toggle: Button
@@ -251,7 +252,7 @@ func _build_ui() -> void:
 	recent_menu = PopupMenu.new()
 	recent_menu.about_to_popup.connect(_fill_recent)
 	recent_menu.id_pressed.connect(_open_recent)
-	for entry: Array in [["New pack…", 0], ["Open pack…", 1], ["Open a recent pack", 11], ["Add another pack to use its content…", 2], ["Import pictures…", 3], ["", -1], ["Check pack", 5], ["Save all      Ctrl+S", 6], ["History of changes…", 7], ["Find and replace in story text…      Ctrl+H", 8], ["How the packs depend on each other…", 9], ["", -1], ["Build the game…", 10], ["", -1], ["Delete the selected content…", 4]]:
+	for entry: Array in [["New pack…", 0], ["Open pack…", 1], ["Open a recent pack", 11], ["Add another pack to use its content…", 2], ["Import pictures…", 3], ["Content without a picture…", 12], ["", -1], ["Check pack", 5], ["Save all      Ctrl+S", 6], ["History of changes…", 7], ["Find and replace in story text…      Ctrl+H", 8], ["How the packs depend on each other…", 9], ["", -1], ["Build the game…", 10], ["", -1], ["Delete the selected content…", 4]]:
 		if entry[1] < 0: popup.add_separator()
 		elif entry[1] == 11: popup.add_submenu_node_item(entry[0], recent_menu, 11)
 		else: popup.add_item(entry[0], entry[1])
@@ -584,6 +585,8 @@ func _on_pack_menu(id: int) -> void:
 		8: actions.find_and_replace()
 		9: actions.show_dependencies()
 		10: _build_game()
+		12:
+			if _entries_ready() and not workspace.target.is_empty(): missing_pictures.open(workspace)
 
 ## Pack › Build the game…: the finished game is made from the pack's saved
 ## files, so changes are saved first.
@@ -847,6 +850,11 @@ func _build_dialogs() -> void:
 	image_file_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Pictures"])
 	image_file_dialog.files_selected.connect(func(paths: PackedStringArray) -> void: picture_import.open(workspace, Array(paths)))
 	add_child(image_file_dialog)
+	missing_pictures = MissingPictures.new()
+	missing_pictures.chosen.connect(func(row: Dictionary) -> void:
+		_open_world_content(row)
+		tabs.current_tab = 4)
+	add_child(missing_pictures)
 	picture_import = PictureImport.new()
 	picture_import.imported.connect(_pictures_imported)
 	add_child(picture_import)
