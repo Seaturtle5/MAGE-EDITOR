@@ -6,6 +6,11 @@ extends RefCounted
 
 var folder := ""
 var process := -1
+## The pack the game was started on (the working pack, or the copy that held
+## its unsaved changes) and the pack it stands for: what the game says of its
+## files is said of the working pack's here.
+var played_pack := ""
+var played_for := ""
 
 static func engine_path() -> String:
 	return OS.get_environment("MAGE_ENGINE_PATH")
@@ -85,6 +90,12 @@ static func sample_values(sample: Dictionary) -> Dictionary:
 	for key: String in sample.get("values", {}): values[key] = sample.values[key]
 	return values
 
+## What a sample player does before the story plays, as --do options: the
+## body it has (a full change into its form).
+static func sample_actions(sample: Dictionary) -> Array:
+	var form := str(sample.get("form", ""))
+	return ["transform into " + form] if not form.is_empty() else []
+
 ## The game's command line for this try-out: {args, packs} or {error}.
 ## `begin` is {scenario: id} or {start: location}; `play` a story or nothing.
 func arguments(workspace: PackWorkspace, begin: Dictionary, play: String = "", sample: Dictionary = {}) -> Dictionary:
@@ -127,7 +138,32 @@ func arguments(workspace: PackWorkspace, begin: Dictionary, play: String = "", s
 	for key: String in values:
 		var value: Variant = values[key]
 		args.append_array(["--set", key + "=" + ("yes" if value is bool and value else "no" if value is bool else str(value))])
+	for action: String in sample_actions(sample): args.append_array(["--do", action])
+	# The game notes which passages it plays, so the editor can show where the game is.
+	args.append_array(["--trace", trace_file()])
+	played_pack = working
+	played_for = workspace.target
 	return {"args": args, "packs": packs}
+
+## Where the game writes which passages it played.
+func trace_file() -> String:
+	return folder.path_join("played.json") if not folder.is_empty() else ""
+
+## The passages the game played last, the newest first: [{"story", "path",
+## "line", "text"}], with the paths as the editor knows the files. Empty when
+## no game was started, or it has played nothing yet.
+func played() -> Array:
+	var path := trace_file()
+	if path.is_empty() or not FileAccess.file_exists(path): return []
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary or not json.data.get("played") is Array: return []
+	var out: Array = []
+	for entry: Variant in json.data.played:
+		if not entry is Dictionary: continue
+		var file := str(entry.get("path", ""))
+		if not played_pack.is_empty() and file.begins_with(played_pack + "/"): file = played_for + file.substr(played_pack.length())
+		out.push_front({"story": str(entry.get("story", "")), "path": file, "line": int(entry.get("line", 0)), "text": str(entry.get("text", ""))})
+	return out
 
 ## Starts the game. Returns an error text, or nothing when it started.
 func run(workspace: PackWorkspace, begin: Dictionary, play: String = "", sample: Dictionary = {}) -> String:

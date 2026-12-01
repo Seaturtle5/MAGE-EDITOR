@@ -856,6 +856,8 @@ func _set_status(text: String, undoable: bool = false) -> void:
 	toast_undo.visible = undoable and workspace.history.cursor > 0
 
 var play_choices: Array[Dictionary] = []
+var play_trace: Array = []  ## the passages the Play menu lists as just played
+const PLAYED_SHOWN := 6
 
 func _fill_play_menu() -> void:
 	var popup := play_menu.get_popup()
@@ -877,6 +879,16 @@ func _fill_play_menu() -> void:
 	if playtest.running():
 		popup.add_separator()
 		popup.add_item("Stop the game", 1000)
+	# The way back from the game: what it played last, each passage opening its block.
+	play_trace = playtest.played().slice(0, PLAYED_SHOWN)
+	if not play_trace.is_empty():
+		popup.add_separator()
+		popup.add_item("The game just played (choose one to open it):", 1002)
+		popup.set_item_disabled(popup.item_count - 1, true)
+		for index in play_trace.size():
+			var words := str(play_trace[index].text)
+			popup.add_item("   “%s%s”" % [words.left(56), "…" if words.length() > 56 else ""], 2000 + index)
+			popup.set_item_tooltip(popup.item_count - 1, "%s\n%s, line %d" % [words, str(play_trace[index].path).get_file(), int(play_trace[index].line)])
 	popup.add_separator()
 	popup.add_item("The game opens in its own window, with its own saves.", 1001)
 	popup.set_item_disabled(popup.item_count - 1, true)
@@ -886,20 +898,28 @@ func _play_chosen(id: int) -> void:
 		playtest.stop()
 		_set_status("The game was stopped.")
 		return
+	if id >= 2000 and id - 2000 < play_trace.size():
+		show_played(play_trace[id - 2000])
+		return
 	if id < 0 or id >= play_choices.size(): return
 	_play(play_choices[id].begin, str(play_choices[id].play))
+
+## Opens the block of a passage the game played.
+func show_played(passage: Dictionary) -> void:
+	var opened := _open_line(str(passage.path), int(passage.line))
+	if not opened.is_empty(): _set_status("The game played this in %s." % Wording.title(opened))
 
 ## Starts the real game on the pack as it is now, for the preview's sample player.
 func _play(begin: Dictionary, play: String = "") -> void:
 	if not _entries_ready(): return
 	var preview := story_editor.preview
-	var sample := {"sex": ["female", "male", "herm", "neuter"][preview.sample.selected], "level": preview.sample_level, "values": preview.overrides} if not play.is_empty() else {}
+	var sample := {"sex": ["female", "male", "herm", "neuter"][preview.sample.selected], "form": preview.sample_form, "level": preview.sample_level, "values": preview.overrides} if not play.is_empty() else {}
 	var error := playtest.run(workspace, begin, play, sample)
 	_refresh_diagnostics()
 	if not error.is_empty():
 		_show_error(error)
 		return
-	_set_status("The game is starting in its own window" + (", with your unsaved changes" if workspace.dirty_count() > 0 else "") + ". It uses its own saves; nothing here changes.")
+	_set_status("The game is starting in its own window" + (", with your unsaved changes" if workspace.dirty_count() > 0 else "") + ". It uses its own saves; nothing here changes. ▶ Play lists what it played, to open it here.")
 
 ## Every change so far, newest first. Choosing one undoes or redoes up to it.
 func _show_history() -> void:
