@@ -1330,36 +1330,40 @@ func _add_formula_field(key: String, value: String) -> void:
 	if value.is_empty(): number.modulate.a = 0.6
 	number.value_changed.connect(func(next: float) -> void: _set_value(key, str(int(next))))
 	line.add_child(number)
-	var formula := LineEdit.new()
-	formula.text = value
-	formula.editable = writable
+	if value.is_empty(): line.add_child(AuthoringLayout.label("not set", 13, true))
+	if not writable:
+		# Another pack's calculation is only read: its words are enough.
+		if not plain: line.add_child(AuthoringLayout.label(BlockCatalog.amount_label(value, workspace), 14))
+		return
+	# A calculation is built from chips, as in a story's blocks: nothing has to be typed.
+	var formula := CalcBar.new()
+	formula.workspace = workspace
 	formula.visible = not plain
 	formula.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	formula.placeholder_text = "A calculation, such as player.level * 2"
-	formula.tooltip_text = "A calculation with numbers, + - * / and values such as player.level."
-	var keep := func() -> void:
-		if not is_instance_valid(formula) or not formula.editable or not formula.visible: return
-		var next := formula.text.strip_edges()
-		if next.is_empty() or next == value: return
-		var parsed: Dictionary = Expr.parse(next)
-		if parsed.has("error"):
-			problem.emit("That calculation cannot be read: %s" % parsed.error)
-			formula.text = value
-		else: _set_value(key, next)
-	formula.text_submitted.connect(func(_text: String) -> void: keep.call())
-	formula.focus_exited.connect(keep)
+	formula.set_text("" if plain else value)
+	formula.changed.connect(func() -> void:
+		var next := formula.text()
+		# Half a calculation is not kept: the chips say what is missing.
+		if next.is_empty() or next == value or Expr.parse(next).has("error"): return
+		_set_value(key, next))
 	line.add_child(formula)
-	if value.is_empty(): line.add_child(AuthoringLayout.label("not set", 13, true))
-	if writable and plain:
+	if plain:
 		var calculate := Button.new()
 		calculate.text = "Calculate…"
-		calculate.tooltip_text = "Write a calculation in place of a plain number."
+		calculate.tooltip_text = "Build a calculation (the player's level times 2, say) in place of a plain number."
 		calculate.pressed.connect(func() -> void:
 			number.hide()
 			calculate.hide()
-			formula.show()
-			formula.grab_focus())
+			formula.set_text(str(int(number.value)) if not value.is_empty() else "")
+			formula.show())
 		line.add_child(calculate)
+	else:
+		var plain_again := Button.new()
+		plain_again.text = "A plain number"
+		plain_again.tooltip_text = "Put a plain number in place of the calculation."
+		plain_again.theme_type_variation = "Ghost"
+		plain_again.pressed.connect(func() -> void: _set_value(key, "0"))
+		line.add_child(plain_again)
 
 ## "1 in 3": how many times out of how many.
 ## "male 9 in 10" as ["male", 9, 10]; empty when it is written another way.
