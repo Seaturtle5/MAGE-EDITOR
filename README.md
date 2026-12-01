@@ -175,6 +175,8 @@ The game is taken from the engine checkout the editor was started with. A built 
 
 **Pack → Build the game…** makes the finished game from your pack. Unsaved changes are saved first.
 
+![Build the game: the game's name and version, the packs in it, the engine and the systems it is made for, what goes with it, and where](docs/images/build.png)
+
 | In the window | What it is for |
 |---|---|
 | **The game** | The game's name (the pack's title is offered) and its version. A version changed here is written into your pack and saved. |
@@ -207,6 +209,8 @@ A pack rarely stands alone: it uses the base pack's items, another author's plac
 - **Check** in the top bar checks every loaded pack's stories again. With a whole game loaded this takes a quarter of a minute; you can keep working meanwhile.
 
 Without the packs it uses, a pack shows a problem for everything it takes from them. If your packs are not kept side by side, add them with **Pack → Add another pack**.
+
+![Importing six pictures at once: each gets its name from its file, and four are matched to the creatures of the same name](docs/images/pictures.png)
 
 **A pack of pictures.** A pack can hold pictures for other packs' content. On the pack's own page, **Art** says how they count: **Replaces** puts them in place of the content's own pictures, **Fallback** only fills gaps. Import the pictures (**Pack → Import pictures**, or drop the files on the window): many can come in at once, with one artist for all, and a picture named like a piece of content (`forest_fox.png` for the creature `forest_fox`) is given to that content in the same step. For the others, open the other pack's character, place, creature or item from the library and choose the small **🖼** beside its name. Either way your pack adds the picture to that content, and the other pack's files stay as they are. **Pack → Content without a picture** lists the characters, creatures, places and items that still show none, in your pack or in every loaded pack; a row opens its content, and the list can be copied as text for an artist.
 
