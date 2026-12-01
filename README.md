@@ -28,7 +28,7 @@ A desktop editor for making content packs for [MAGE](https://github.com/Seaturtl
 
 ### Start from a task, not from an empty file
 
-Home offers the things an author wants to make: talk to a character, something happens at a place, make an item, start a quest, add a place, open a shop, write an ending. A task asks a few questions page by page, shows what it will make, and creates everything connected, as one step you can undo.
+Home offers the things an author wants to make: talk to a character, something happens at a place, a creature to fight, make an item, start a quest, add a place, open a shop, a way to start the game, write an ending, a fight ability, a lasting effect in fights. A task asks a few questions page by page, shows what it will make, and creates everything connected, as one step you can undo.
 
 ![Home: task cards, what you worked on, and the check of the pack](docs/images/home.png)
 

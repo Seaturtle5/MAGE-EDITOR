@@ -1,0 +1,17 @@
+// title: A way to start the game
+// about: A starting point the player picks on New game: where they begin and what they read first.
+// kind: scenario
+// order: 8
+// step: The start
+// question: name|Name|name||Players see it in the list of starts.
+// question: summary|What does the list say about it?|prose|A new beginning.|A sentence or two under the name, on the New game screen.
+// question: place|Where does the player begin?|location||
+// step: The opening
+// question: intro|What does the player read first?|prose|Your story begins.
+== scenario {{id}}
+name: {{name}}
+description:
+    {{summary}}
+start: {{place}}
+intro:
+    {{intro}}

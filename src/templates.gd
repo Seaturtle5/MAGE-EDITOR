@@ -32,7 +32,11 @@ static func available(workspace: PackWorkspace, include_game: bool = false) -> A
 		var files := directory.get_files()
 		files.sort()
 		for file: String in files:
-			if file.ends_with(".fsc"): result.append(load_template(root.path_join(file), folder))
+			if not file.ends_with(".fsc"): continue
+			var template := load_template(root.path_join(file), folder)
+			# A game's own task takes the place of the general one of the same name (its creature, say).
+			if folder != "generic": result = result.filter(func(other: Dictionary) -> bool: return other.id != template.id)
+			result.append(template)
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.order) < int(b.order))
 	return result
 
