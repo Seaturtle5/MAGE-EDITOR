@@ -116,6 +116,9 @@ func arguments(workspace: PackWorkspace, begin: Dictionary, play: String = "", s
 	var args: Array[String] = ["--", "--only-packs"]
 	if not engine_path().is_empty() or game_program().is_empty(): args = ["--path", engine_path(), "--", "--only-packs"]
 	for pack: String in packs: args.append_array(["--packs", pack])
+	# The other packs are not the author's to mend, and checking a whole game takes the
+	# engine a long while at every start: only the pack being tried is checked.
+	if packs.size() > 1: args.append_array(["--check-only", working])
 	args.append_array(["--data", folder.path_join("data")])
 	if begin.has("scenario"): args.append_array(["--scenario", str(begin.scenario)])
 	else: args.append_array(["--start", str(begin.start)])

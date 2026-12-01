@@ -19,6 +19,8 @@ const ENDINGS := {"Windows": ".exe", "Linux": ".x86_64"}
 ## The engine for the web: a folder with the page (index.html) and its files.
 const WEB := "Web"
 const WEB_FOLDER := "MAGE-web"
+## The page's icon files and the size of each.
+const WEB_ICONS := {"index.icon.png": 256, "index.apple-touch-icon.png": 180}
 ## The engine for macOS: its app in a zip (a folder would lose the program's right to be started on Windows).
 const MAC := "macOS"
 const MAC_ZIP := "MAGE-macos.zip"
@@ -27,6 +29,41 @@ const ANDROID := "Android"
 const ANDROID_APK := "MAGE-android.apk"
 const STARTABLE := 493  ## a file anyone may read and start (rwxr-xr-x)
 const PLAIN := 420  ## a file anyone may read (rw-r--r--)
+## Every system a game can be made for, in the order they are named.
+const SYSTEMS := ["Windows", "Linux", MAC, ANDROID, WEB]
+## What the engine for each system is called in its folder.
+const ENGINE_FILES := {"Windows": "MAGE.exe", "Linux": "MAGE.x86_64", MAC: MAC_ZIP, ANDROID: ANDROID_APK, WEB: "MAGE-web (a folder)"}
+
+## How far a build on another thread has come, and the way to stop it.
+## now() is {"step": what is being done, "detail": on what, "part": 0 to 1}.
+class Progress:
+	extends RefCounted
+	var _lock := Mutex.new()
+	var _now := {"step": "", "detail": "", "part": 0.0}
+	var _stop := false
+
+	func say(step: String, detail: String = "", part: float = 0.0) -> void:
+		_lock.lock()
+		_now = {"step": step, "detail": detail, "part": clampf(part, 0.0, 1.0)}
+		_lock.unlock()
+
+	func now() -> Dictionary:
+		_lock.lock()
+		var out := _now.duplicate()
+		_lock.unlock()
+		return out
+
+	## Asks the build to stop; it does at its next step.
+	func stop() -> void:
+		_lock.lock()
+		_stop = true
+		_lock.unlock()
+
+	func stopped() -> bool:
+		_lock.lock()
+		var out := _stop
+		_lock.unlock()
+		return out
 
 ## The engine's programs in a folder (the editor's own by default): system -> path.
 static func engine_programs(folder: String = "") -> Dictionary:
@@ -43,17 +80,21 @@ static func engine_programs(folder: String = "") -> Dictionary:
 static func engine_here(folder: String = "") -> String:
 	return str(engine_programs(folder).get(OS.get_name(), ""))
 
-## The programs a built game gets: the engine's beside the editor, or the one
-## game program the editor was given (an editor.cfg, MAGE_GAME).
-static func programs() -> Dictionary:
-	var found := engine_programs()
+## The programs a built game gets: the engine's in `folder` (beside the editor
+## when none is named), or the one game program the editor was given (an
+## editor.cfg, MAGE_GAME).
+static func programs(folder: String = "") -> Dictionary:
+	var found := engine_programs(folder)
 	var named := Playtest.game_program()
-	if found.is_empty() and not named.is_empty() and FileAccess.file_exists(named) and Playtest.engine_path().is_empty(): found[OS.get_name()] = named
+	if folder.is_empty() and found.is_empty() and not named.is_empty() and FileAccess.file_exists(named) and Playtest.engine_path().is_empty(): found[OS.get_name()] = named
 	return found
 
 ## How the engine is started to build: [program, its first options], or
-## nothing when there is no engine. An engine checkout runs in this Godot.
-static func engine_command() -> Array:
+## nothing when there is no engine. The engine in `folder` is used when it has
+## a program for this computer; else the editor's own: an engine checkout runs
+## in this Godot, or the engine's program beside the editor.
+static func engine_command(folder: String = "") -> Array:
+	if not folder.is_empty() and not engine_here(folder).is_empty(): return [engine_here(folder), ["--headless", "--"]]
 	if not Playtest.engine_path().is_empty(): return [OS.get_executable_path(), ["--headless", "--path", Playtest.engine_path(), "--"]]
 	var program := Playtest.game_program()
 	return [program, ["--headless", "--"]] if not program.is_empty() and FileAccess.file_exists(program) else []
@@ -86,111 +127,247 @@ static func needed(target: String, infos: Dictionary) -> Array:
 				queue.append(folder)
 	return out
 
+## The packs among the chosen that need a pack which is not chosen:
+## [{"pack": folder, "needs": the missing pack's folder}]. `infos` is folder -> {id, requires}.
+static func missing(chosen: Array, infos: Dictionary) -> Array:
+	var by_id: Dictionary = {}
+	for folder: String in infos: by_id[str(infos[folder].get("id", ""))] = folder
+	var out: Array = []
+	for folder: String in chosen:
+		for id: String in infos.get(folder, {}).get("requires", []):
+			var needs: String = by_id.get(id, "")
+			if not needs.is_empty() and needs not in chosen: out.append({"pack": folder, "needs": needs})
+	return out
+
+## Asks the engine for the game's content file and waits for it, saying how
+## far it has come. Returns {"report": the engine's report} or {"error"} or
+## {"stopped": true}.
+static func make_content(command: Array, packs: Array, file: String, progress: Progress) -> Dictionary:
+	var stamp := "%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var report := OS.get_user_data_dir().path_join("build-report-%s.json" % stamp)
+	var steps := OS.get_user_data_dir().path_join("build-progress-%s.json" % stamp)
+	var log := OS.get_user_data_dir().path_join("build-log-%s.txt" % stamp)
+	# The engine's own options come first; what it is asked to do follows its "--".
+	var first: Array = Array(command[1]).duplicate()
+	first.insert(maxi(0, first.find("--")), "--log-file")
+	first.insert(first.find("--"), log)
+	var args: Array = first + ["--build", file, "--build-report", report, "--build-progress", steps]
+	for pack: String in packs: args.append_array(["--packs", pack])
+	progress.say("Starting the engine")
+	var process := OS.create_process(str(command[0]), PackedStringArray(args))
+	if process <= 0: return {"error": "The engine could not be started: " + str(command[0])}
+	var stopped := false
+	while OS.is_process_running(process):
+		if progress.stopped():
+			OS.kill(process)
+			stopped = true
+			break
+		var said := _json(steps)
+		if not said.is_empty(): _say_engine_step(said, progress)
+		OS.delay_msec(100)
+	var code := -1 if stopped else OS.get_process_exit_code(process)
+	var read := _json(report)
+	var tail := FileAccess.get_file_as_string(log).strip_edges().right(400) if FileAccess.file_exists(log) else ""
+	for left: String in [report, steps, log]: DirAccess.remove_absolute(left)
+	if stopped:
+		DirAccess.remove_absolute(file + ".part")
+		return {"stopped": true}
+	if read.is_empty(): return {"error": "The engine did not build the game (it ended with %d). %s" % [code, tail]}
+	return {"report": read}
+
+## A JSON file's content when it holds a whole one, else nothing (it may be read while it is written).
+static func _json(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary: return {}
+	return json.data
+
+## What the engine says it is doing, in the build's own words and share of the whole.
+static func _say_engine_step(said: Dictionary, progress: Progress) -> void:
+	var step := str(said.get("step", ""))
+	var detail := str(said.get("pack", ""))
+	var share := float(said.get("done", 0)) / maxf(1.0, float(said.get("total", 0)))
+	match step:
+		"Loading packs": progress.say("Reading the packs", detail, 0.02 + 0.18 * share)
+		"Linking content": progress.say("Reading the packs", "", 0.2)
+		"Checking content":
+			if detail == "Scenes and scripts": progress.say("Checking the game", "stories", 0.25 + 0.4 * share)
+			else: progress.say("Checking the game", detail.to_lower(), 0.2 + 0.05 * share)
+		"Packing the game": progress.say("Packing the content", detail, 0.65 + 0.15 * share)
+		_: progress.say("Starting the engine", "", 0.01)
+
 ## Builds the game. `plan` is {"name": the game's name, "packs": [pack folders],
-## "out": the folder the game's folder is made in, "programs": {system: path}
-## (programs() by default), "zip": also make the zips (yes by default)}.
-## Returns {"ok", "errors": [words], "folder", "zips": [one for each system],
-## "content": the engine's report, "systems": [those the game runs on],
-## "web": the web game's folder when one was made, "android": {"package": the
-## app's ID, "key": where the creator's key is, "new_key": made at this build}}.
+## "out": the folder the game's folder is made in, "engine": the folder of the
+## engine to build with (the editor's own by default), "programs": {system:
+## path} (programs(engine) by default), "systems": [those to make, of the
+## programs; all by default], "zip": also make the zips (yes by default),
+## "keep_folder": keep the game's folder beside the zips (yes by default; it
+## always stays when no zips are made), "extras": [files to put beside the
+## game's program], "icon": a picture file for the game's icon}.
+## Returns {"ok", "errors": [words], "problems": the content's problems as the
+## engine found them [{"path", "line", "message"}], "folder", "out", "zips":
+## [one for each system], "content": the engine's report, "systems": [those
+## the game runs on], "notes": [what did not go as asked but stopped nothing],
+## "program": the built game's program for this computer, "stopped": the build
+## was stopped, "seconds", "web": the web game's folder when one was made,
+## "android": {"package": the app's ID, "key": where the creator's key is,
+## "new_key": made at this build}}.
 ## `plan` may name another folder for the Android key ("android_key").
-## Takes as long as the engine needs to check the game: call it on a thread.
-static func build(plan: Dictionary) -> Dictionary:
-	var result := {"ok": false, "errors": [], "folder": "", "zips": [], "content": {}, "systems": []}
+## Takes as long as the engine needs to check the game: call it on a thread,
+## with a Progress to show how far it is and to stop it.
+static func build(plan: Dictionary, progress: Progress = null) -> Dictionary:
+	if progress == null: progress = Progress.new()
+	var started := Time.get_ticks_msec()
+	var result := {"ok": false, "errors": [], "problems": [], "folder": "", "out": str(plan.get("out", "")), "zips": [], "content": {}, "systems": [], "notes": [], "program": "", "stopped": false, "seconds": 0.0}
 	var name := safe_name(str(plan.get("name", "")))
 	var packs: Array = plan.get("packs", [])
-	var command := engine_command()
+	var engine := str(plan.get("engine", ""))
+	var command := engine_command(engine)
 	if name.is_empty(): result.errors.append("Give the game a name.")
 	if packs.is_empty(): result.errors.append("Open a pack first.")
 	if command.is_empty(): result.errors.append("The MAGE engine was not found. Put the engine (%s) in the same folder as the editor." % " or ".join(PROGRAMS.values()))
 	if str(plan.get("out", "")).is_empty(): result.errors.append("Choose a folder to build the game in.")
+	var extras: Array = []  # [the file's name, where it is]
+	for path: String in plan.get("extras", []):
+		if FileAccess.file_exists(path): extras.append([path.get_file(), path])
+		else: result.errors.append("A file to put beside the game is not there: " + path)
 	if not result.errors.is_empty(): return result
-	var folder := str(plan.out).path_join(name)
+	var out := str(plan.out)
+	var folder := out.path_join(name)
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
 		result.errors.append("The folder could not be made: " + folder)
 		return result
 	result.folder = folder
 	# The engine checks the packs and writes the content file; its report says how it went.
-	var report := OS.get_user_data_dir().path_join("build-report-%d.json" % OS.get_process_id())
-	DirAccess.remove_absolute(report)
-	var args: Array = Array(command[1]) + ["--build", folder.path_join("content.mage"), "--build-report", report]
-	for pack: String in packs: args.append_array(["--packs", pack])
-	var output: Array = []
-	var code := OS.execute(str(command[0]), PackedStringArray(args), output, true)
-	var read: Variant = JSON.parse_string(FileAccess.get_file_as_string(report)) if FileAccess.file_exists(report) else null
-	DirAccess.remove_absolute(report)
-	if not read is Dictionary:
-		result.errors.append("The engine did not build the game (it ended with %d). %s" % [code, "\n".join(output).strip_edges().right(400)])
+	var content := folder.path_join("content.mage")
+	var made_content := make_content(command, packs, content, progress)
+	if made_content.has("stopped"):
+		result.stopped = true
+		result.errors.append("The build was stopped.")
 		return result
+	if made_content.has("error"):
+		result.errors.append(str(made_content.error))
+		return result
+	var read: Dictionary = made_content.report
 	result.content = read
 	if not bool(read.get("ok", false)):
 		for problem: Dictionary in read.get("errors", []):
 			var path := str(problem.get("path", ""))
+			result.problems.append(problem)
 			result.errors.append(str(problem.get("message", "")) + ("" if path.is_empty() else "  (%s, line %d)" % [path.get_file(), int(problem.get("line", 0))]))
 		if result.errors.is_empty(): result.errors.append("The engine did not build the game.")
 		return result
-	var given: Dictionary = plan.get("programs", programs())
-	var made: Dictionary = {}  # system -> its program in the folder
-	for system: String in given:
-		if system in [WEB, MAC, ANDROID]: continue  # a page and apps, not a program to copy: made below
-		var program := name + str(ENDINGS.get(system, "." + str(given[system]).get_extension()))
-		if DirAccess.copy_absolute(str(given[system]), folder.path_join(program)) != OK:
-			result.errors.append("The engine's program could not be copied: " + str(given[system]))
-			return result
-		if system != "Windows": FileAccess.set_unix_permissions(folder.path_join(program), STARTABLE)
-		made[system] = program
-		result.systems.append(system)
+	var given: Dictionary = plan.get("programs", programs(engine))
+	var wanted: Array = SYSTEMS.filter(func(system: String) -> bool: return given.has(system) and (not plan.has("systems") or system in plan.systems))
+	var zip_too := bool(plan.get("zip", true))
+	var keep := bool(plan.get("keep_folder", true)) or not zip_too
 	var version := str(read.get("version", ""))
 	var id := str(read.get("id", ""))
+	var icon := GameIcon.read(str(plan.get("icon", "")))
+	if icon == null and not str(plan.get("icon", "")).is_empty(): result.notes.append("The icon's picture could not be read, so the game keeps the engine's icon: " + str(plan.icon))
+	var desktop: Array = wanted.filter(func(system: String) -> bool: return PROGRAMS.has(system) or system not in [MAC, ANDROID, WEB])
 	var readme := FileAccess.open(folder.path_join("README.txt"), FileAccess.WRITE)
 	if readme != null:
-		readme.store_string(readme_text(name, version, id, result.systems))
+		readme.store_string(readme_text(name, version, id, desktop))
 		readme.close()
-	if bool(plan.get("zip", true)):
-		# Players take the zip for their system: its program, the content and how to start it.
-		for system: String in made:
-			var zip := str(plan.out).path_join("%s-%s.zip" % [name, system.to_lower()])
-			var problem := zip_files(zip, name, [[made[system], folder.path_join(made[system])], ["content.mage", folder.path_join("content.mage")],
-				["README.txt", readme_text(name, version, id, [system]).to_utf8_buffer()]])
-			if not problem.is_empty():
-				result.errors.append(problem)
-				return result
-			result.zips.append(zip)
-	if given.has(MAC):
-		# The app is made straight into its zip: it cannot be started on this computer anyway.
-		var zip := str(plan.out).path_join(name + "-macos.zip")
-		var problem := MacApp.build(str(given[MAC]), folder.path_join("content.mage"), zip, name, {"README.txt": MacApp.readme_text(name, version, id)})
-		if not problem.is_empty():
-			result.errors.append(problem)
+	for extra: Array in extras:
+		if DirAccess.copy_absolute(str(extra[1]), folder.path_join(str(extra[0]))) != OK:
+			result.errors.append("A file to put beside the game could not be copied: " + str(extra[1]))
 			return result
-		result.systems.append(MAC)
-		result.zips.append(zip)
-	if given.has(ANDROID):
-		var key := AndroidApp.creator_key(str(plan.get("android_key", "")))
+	var key: Dictionary = {}
+	if ANDROID in wanted:
+		key = AndroidApp.creator_key(str(plan.get("android_key", "")))
 		if key.has("error"):
 			result.errors.append(str(key.error))
 			return result
-		var package := str(plan.out).path_join(name + ".apk")
-		var made_app := AndroidApp.build(str(given[ANDROID]), folder.path_join("content.mage"), package, name, id, key)
-		if made_app.has("error"):
-			result.errors.append(str(made_app.error))
-			return result
-		result.systems.append(ANDROID)
-		result.zips.append(package)
-		result["android"] = {"package": made_app.package, "key": key.folder, "new_key": key.made}
-	if given.has(WEB):
-		var problem := build_web(str(given[WEB]), folder.path_join("content.mage"), str(plan.out), name, bool(plan.get("zip", true)), result)
-		if not problem.is_empty():
-			result.errors.append(problem)
-			return result
+	# Each system's game is made on a thread of its own: most of the time goes into writing its archive.
+	var jobs: Array = []  # [system, what makes it]
+	for system: String in wanted:
+		match system:
+			MAC: jobs.append([system, _make_mac.bind(str(given[system]), content, out, name, version, id, extras, icon)])
+			ANDROID: jobs.append([system, _make_android.bind(str(given[system]), content, out, name, id, key, icon)])
+			WEB: jobs.append([system, _make_web.bind(str(given[system]), content, out, name, zip_too, icon)])
+			_: jobs.append([system, _make_desktop.bind(system, str(given[system]), folder, out, name, version, id, zip_too, extras, icon)])
+	var threads: Array = []
+	for job: Array in jobs:
+		var thread := Thread.new()
+		thread.start(job[1])
+		threads.append(thread)
+	while true:
+		var busy: Array = []
+		for index in threads.size():
+			if (threads[index] as Thread).is_alive(): busy.append(jobs[index][0])
+		if busy.is_empty(): break
+		progress.say("Making the game", "for " + systems_words(busy), 0.8 + 0.2 * float(jobs.size() - busy.size()) / jobs.size())
+		OS.delay_msec(100)
+	for index in threads.size():
+		var made: Dictionary = (threads[index] as Thread).wait_to_finish()
+		if made.has("error"):
+			result.errors.append(str(made.error))
+			continue
+		result.systems.append(jobs[index][0])
+		result.zips.append_array(made.get("zips", []))
+		result.notes.append_array(made.get("notes", []))
+		for extra_key: String in ["web", "android"]:
+			if made.has(extra_key): result[extra_key] = made[extra_key]
+		if jobs[index][0] == OS.get_name() and keep: result.program = str(made.get("program", ""))
+	if not result.errors.is_empty(): return result
+	if not keep:
+		# Only the archives were asked for: the folder they were made from goes.
+		for file_name: String in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder.path_join(file_name))
+		DirAccess.remove_absolute(folder)
+		result.folder = out
+	progress.say("Done", "", 1.0)
+	result.seconds = (Time.get_ticks_msec() - started) / 1000.0
 	result.ok = true
 	return result
+
+## A computer's game: the engine's program under the game's name in the game's
+## folder, and its zip (program, content, README and the extra files).
+static func _make_desktop(system: String, program_from: String, folder: String, out: String, name: String, version: String, id: String, zip_too: bool, extras: Array, icon: Image) -> Dictionary:
+	var made := {"zips": [], "notes": []}
+	var program := name + str(ENDINGS.get(system, "." + program_from.get_extension()))
+	var target := folder.path_join(program)
+	if DirAccess.copy_absolute(program_from, target) != OK: return {"error": "The engine's program could not be copied: " + program_from}
+	if system != "Windows": FileAccess.set_unix_permissions(target, STARTABLE)
+	elif icon != null:
+		var problem := WindowsIcon.apply(target, icon)
+		if not problem.is_empty(): made.notes.append(problem)
+	made["program"] = target
+	if zip_too:
+		# Players take the zip for their system: its program, the content and how to start it.
+		var zip := out.path_join("%s-%s.zip" % [name, system.to_lower()])
+		var entries: Array = [[program, target], ["content.mage", folder.path_join("content.mage")], ["README.txt", readme_text(name, version, id, [system]).to_utf8_buffer()]]
+		for extra: Array in extras: entries.append([extra[0], extra[1]])
+		var problem := zip_files(zip, name, entries)
+		if not problem.is_empty(): return {"error": problem}
+		made.zips.append(zip)
+	return made
+
+## The Mac's game: made straight into its zip, as it cannot be started on another system anyway.
+static func _make_mac(runtime: String, content: String, out: String, name: String, version: String, id: String, extras: Array, icon: Image) -> Dictionary:
+	var zip := out.path_join(name + "-macos.zip")
+	var beside := {"README.txt": MacApp.readme_text(name, version, id)}
+	for extra: Array in extras: beside[extra[0]] = FileAccess.get_file_as_bytes(str(extra[1]))
+	var problem := MacApp.build(runtime, content, zip, name, beside, GameIcon.icns(icon) if icon != null else PackedByteArray())
+	return {"error": problem} if not problem.is_empty() else {"zips": [zip]}
+
+static func _make_android(runtime: String, content: String, out: String, name: String, id: String, key: Dictionary, icon: Image) -> Dictionary:
+	var package := out.path_join(name + ".apk")
+	var made := AndroidApp.build(runtime, content, package, name, id, key, icon)
+	if made.has("error"): return {"error": str(made.error)}
+	return {"zips": [package], "android": {"package": made.package, "key": key.folder, "new_key": key.made}}
+
+static func _make_web(runtime: String, content: String, out: String, name: String, zip_too: bool, icon: Image) -> Dictionary:
+	var made := {"zips": []}
+	var problem := build_web(runtime, content, out, name, zip_too, made, icon)
+	return {"error": problem} if not problem.is_empty() else made
 
 ## The game for the web: the engine's page and its files in `<out>/<name>-web`,
 ## with the game's content file and the game's name as the page's title, and a
 ## zip with the page at its top, as a web host wants it. Returns what went
 ## wrong, or nothing.
-static func build_web(runtime: String, content: String, out: String, name: String, zip_too: bool, result: Dictionary) -> String:
+static func build_web(runtime: String, content: String, out: String, name: String, zip_too: bool, result: Dictionary, icon: Image = null) -> String:
 	var folder := out.path_join(name + "-web")
 	if DirAccess.make_dir_recursive_absolute(folder) != OK: return "The folder could not be made: " + folder
 	var entries: Array = []
@@ -203,12 +380,17 @@ static func build_web(runtime: String, content: String, out: String, name: Strin
 			if file == null: return "The game's page could not be written: " + target
 			file.store_string(page)
 			file.close()
+		elif icon != null and file_name in WEB_ICONS:
+			# The page's icon in a browser's tab, and on a phone's home screen.
+			var picture := FileAccess.open(target, FileAccess.WRITE)
+			if picture == null: return "The game's icon could not be written: " + target
+			picture.store_buffer(GameIcon.png(icon, int(WEB_ICONS[file_name])))
+			picture.close()
 		elif DirAccess.copy_absolute(runtime.path_join(file_name), target) != OK:
 			return "A file of the engine for the web could not be copied: " + file_name
 		entries.append([file_name, target])
 	if DirAccess.copy_absolute(content, folder.path_join("content.mage")) != OK: return "The content file could not be copied to " + folder
 	entries.append(["content.mage", folder.path_join("content.mage")])
-	result.systems.append(WEB)
 	result["web"] = folder
 	if zip_too:
 		var zip := out.path_join(name + "-web.zip")

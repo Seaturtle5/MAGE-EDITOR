@@ -13,7 +13,6 @@ var selected: Dictionary = {}
 var group := "All"
 var updating := false
 var pending_action := ""
-var pending_path := ""
 var source: StoryWriter
 var writing: StoryWriter
 var field_editor: TextEdit
@@ -56,16 +55,12 @@ var story_canvas: StoryCanvas
 var visual_details: VisualDetails
 var world_canvas: WorldCanvas
 var viewing_world_heading := false
-var pack_dialog: ConfirmationDialog
-var pack_id: LineEdit
-var pack_name: LineEdit
-var pack_parent := ""
+var new_pack_dialog: NewPackDialog
+var save_first: ConfirmationDialog
+var save_next: Callable
+var recent_menu: PopupMenu
 var image_file_dialog: FileDialog
-var image_info_dialog: ConfirmationDialog
-var image_source := ""
-var image_id: LineEdit
-var image_artist: LineEdit
-var image_link: LineEdit
+var picture_import: PictureImport
 var side_panel: VBoxContainer
 var side_tabs: TabContainer
 var side_toggle: Button
@@ -89,7 +84,6 @@ var save_state: Button
 var tour: AcceptDialog
 var tour_step := 0
 var tour_text: Label
-var import_queue: Array[String] = []
 var drops: ContentDropMenu
 var navigation: HBoxContainer
 var nav_buttons: Dictionary = {}
@@ -255,8 +249,12 @@ func _build_ui() -> void:
 	file_menu.flat = false
 	file_menu.tooltip_text = "Create or open a pack, add other packs to use their content, import pictures, build the finished game."
 	var popup := file_menu.get_popup()
-	for entry: Array in [["New pack…", 0], ["Open pack…", 1], ["Add another pack to use its content…", 2], ["Import a picture…", 3], ["", -1], ["Check pack", 5], ["Save all      Ctrl+S", 6], ["History of changes…", 7], ["Find and replace in story text…      Ctrl+H", 8], ["How the packs depend on each other…", 9], ["", -1], ["Build the game…", 10], ["", -1], ["Delete the selected content…", 4]]:
+	recent_menu = PopupMenu.new()
+	recent_menu.about_to_popup.connect(_fill_recent)
+	recent_menu.id_pressed.connect(_open_recent)
+	for entry: Array in [["New pack…", 0], ["Open pack…", 1], ["Open a recent pack", 11], ["Add another pack to use its content…", 2], ["Import pictures…", 3], ["", -1], ["Check pack", 5], ["Save all      Ctrl+S", 6], ["History of changes…", 7], ["Find and replace in story text…      Ctrl+H", 8], ["How the packs depend on each other…", 9], ["", -1], ["Build the game…", 10], ["", -1], ["Delete the selected content…", 4]]:
 		if entry[1] < 0: popup.add_separator()
+		elif entry[1] == 11: popup.add_submenu_node_item(entry[0], recent_menu, 11)
 		else: popup.add_item(entry[0], entry[1])
 	popup.id_pressed.connect(_on_pack_menu)
 	bar.add_child(file_menu)
@@ -583,6 +581,28 @@ func _build_game() -> void:
 		if workspace.dirty_count() > 0: return
 	build_dialog.open(workspace)
 
+## The build's version box: writes the version into the pack and saves it,
+## as the game is built from the saved files. Returns what went wrong, or nothing.
+func _keep_game_version(version: String) -> String:
+	var pack := _pack_row()
+	if pack.is_empty(): return "The pack's own page was not found, so its version cannot be changed here."
+	var problem := workspace.transaction("Set the game's version to " + version, func() -> String:
+		return (pack.doc as PackDocument).set_field(pack.def, "version", version))
+	if not problem.is_empty(): return problem
+	_save_all()
+	return "" if workspace.dirty_count() == 0 else "The pack could not be saved."
+
+## The working pack's own definition (its name, version, title and pictures).
+func _pack_row() -> Dictionary:
+	for row: Dictionary in workspace.rows:
+		if row.def.type == "pack" and row.doc.writable and row.def.mode != "extend": return row
+	return {}
+
+## Opens the pack's own page in Details.
+func _open_pack_page() -> void:
+	var pack := _pack_row()
+	if not pack.is_empty(): _open_world_content(pack)
+
 func _set_side_panel(open: bool) -> void:
 	side_panel.visible = open
 	side_toggle.button_pressed = open
@@ -653,9 +673,28 @@ func _build_dialogs() -> void:
 	confirm = ConfirmationDialog.new()
 	confirm.confirmed.connect(_confirmed)
 	add_child(confirm)
+	# Leaving a pack with changes that are not saved: save them, drop them, or stay.
+	save_first = ConfirmationDialog.new()
+	save_first.title = "Unsaved changes"
+	save_first.get_ok_button().theme_type_variation = "PrimaryButton"
+	save_first.confirmed.connect(func() -> void:
+		_save_all()
+		if workspace.dirty_count() == 0 and save_next.is_valid(): save_next.call())
+	save_first.add_button("Don't save", true, "drop")
+	save_first.custom_action.connect(func(action: StringName) -> void:
+		if action != &"drop": return
+		save_first.hide()
+		if not recovery_pending: drafts.discard(workspace.target)
+		if save_next.is_valid(): save_next.call())
+	add_child(save_first)
 	message = AcceptDialog.new()
 	add_child(message)
 	build_dialog = GameBuildDialog.new()
+	build_dialog.keep_version = _keep_game_version
+	build_dialog.problem_chosen.connect(func(path: String, line: int) -> void:
+		var opened := _open_line(path, line)
+		if not opened.is_empty(): _set_status("This stopped the build, in %s." % Wording.title(opened)))
+	build_dialog.pack_page_wanted.connect(_open_pack_page)
 	add_child(build_dialog)
 	new_dialog = ConfirmationDialog.new()
 	new_dialog.title = "Create content"
@@ -736,49 +775,21 @@ func _build_dialogs() -> void:
 	new_back.pressed.connect(func() -> void: _go_new_step(new_step - 1))
 	new_dialog.get_ok_button().theme_type_variation = "PrimaryButton"
 	new_dialog.confirmed.connect(_advance_new)
-	pack_dialog = ConfirmationDialog.new()
-	pack_dialog.title = "Create a pack"
-	pack_dialog.ok_button_text = "Create pack"
-	var pack_form := VBoxContainer.new()
-	pack_form.custom_minimum_size = Vector2(420, 0)
-	pack_dialog.add_child(pack_form)
-	pack_form.add_child(_label("Pack ID (lowercase letters, numbers, underscores or hyphens)"))
-	pack_id = LineEdit.new()
-	pack_id.placeholder_text = "my-adventure"
-	pack_form.add_child(pack_id)
-	pack_form.add_child(_label("Name"))
-	pack_name = LineEdit.new()
-	pack_name.placeholder_text = "My Adventure"
-	pack_form.add_child(pack_name)
-	pack_dialog.confirmed.connect(_create_pack)
-	add_child(pack_dialog)
+	new_pack_dialog = NewPackDialog.new()
+	new_pack_dialog.created.connect(func(folder: String) -> void:
+		_open_target(folder)
+		_set_status("Your pack is made. Start with a task on Home, or with + Create."))
+	add_child(new_pack_dialog)
 	image_file_dialog = FileDialog.new()
 	image_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	image_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	image_file_dialog.title = "Choose an image"
-	image_file_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Images"])
-	image_file_dialog.file_selected.connect(_image_selected)
+	image_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILES
+	image_file_dialog.title = "Choose one picture or many"
+	image_file_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Pictures"])
+	image_file_dialog.files_selected.connect(func(paths: PackedStringArray) -> void: picture_import.open(workspace, Array(paths)))
 	add_child(image_file_dialog)
-	image_info_dialog = ConfirmationDialog.new()
-	image_info_dialog.title = "Import image and credit"
-	image_info_dialog.ok_button_text = "Import"
-	var image_form := VBoxContainer.new()
-	image_form.custom_minimum_size = Vector2(420, 0)
-	image_info_dialog.add_child(image_form)
-	image_form.add_child(_label("Image ID"))
-	image_id = LineEdit.new()
-	image_form.add_child(image_id)
-	image_form.add_child(_label("Artist"))
-	image_artist = LineEdit.new()
-	image_form.add_child(image_artist)
-	image_form.add_child(_label("Credit link (optional)"))
-	image_link = LineEdit.new()
-	image_form.add_child(image_link)
-	image_form.add_child(_label("The image is copied immediately; save the credit with Save all.", 12))
-	image_info_dialog.dialog_hide_on_ok = false
-	image_info_dialog.confirmed.connect(_import_image)
-	image_info_dialog.canceled.connect(func() -> void: _next_import.call_deferred())
-	add_child(image_info_dialog)
+	picture_import = PictureImport.new()
+	picture_import.imported.connect(_pictures_imported)
+	add_child(picture_import)
 
 func _set_status(text: String, undoable: bool = false) -> void:
 	status.text = text
@@ -923,15 +934,23 @@ func _show_error(text: String) -> void:
 	message.dialog_text = text
 	message.popup_centered()
 
+## Goes on with `next` once nothing unsaved would be lost by it: at once when
+## all is saved; else after asking whether to save the changes, drop them, or
+## stay. `doing` names what follows, for the button ("open the other pack").
+func _when_saved(doing: String, next: Callable) -> void:
+	if workspace.dirty_count() == 0:
+		next.call()
+		return
+	save_next = next
+	var count := workspace.dirty_count()
+	save_first.dialog_text = "Your pack has changes in %d file%s that are not saved yet." % [count, "" if count == 1 else "s"]
+	save_first.ok_button_text = "Save and " + doing
+	save_first.popup_centered()
+
 func _choose_new_pack() -> void:
 	if not _entries_ready():
 		return
-	if workspace.dirty_count() > 0:
-		_show_error("Save your current changes before creating another pack.")
-		return
-	pending_action = "new_pack"
-	dialog.title = "Choose a folder for your new pack"
-	dialog.popup_centered_ratio(0.75)
+	_when_saved("make a new pack", func() -> void: new_pack_dialog.open(workspace.target))
 
 func _choose_target() -> void:
 	if not _entries_ready():
@@ -951,13 +970,7 @@ func _choose_reference() -> void:
 	dialog.popup_centered_ratio(0.75)
 
 func _directory_selected(path: String) -> void:
-	if pending_action == "new_pack":
-		pack_parent = path
-		pack_id.text = ""
-		pack_name.text = ""
-		pack_dialog.popup_centered()
-		pack_id.grab_focus()
-	elif pending_action == "reference":
+	if pending_action == "reference":
 		if not FileAccess.file_exists(path.path_join("pack.fsc")):
 			# A folder of packs: add every pack inside it.
 			var inside: Array = []
@@ -975,15 +988,45 @@ func _directory_selected(path: String) -> void:
 			_show_error("Choose a folder with a valid pack.fsc.")
 			return
 		_load_packs([path])
-	elif workspace.dirty_count() > 0:
-		pending_action = "replace_target"
-		pending_path = path
-		confirm.dialog_text = "Discard unsaved edits and open another pack? Save first to keep your work."
-		confirm.popup_centered()
 	else:
-		_open_target(path)
+		_when_saved("open the other pack", func() -> void: _open_target(path))
 
 ## Loads packs to use their content, without holding up the window.
+const RECENT := 8
+
+## The packs opened lately that are still there, the newest first.
+func recent_packs() -> Array:
+	var kept: Array = []
+	for folder: Variant in _preference("workspace", "recent", []):
+		if folder is String and FileAccess.file_exists(str(folder).path_join("pack.fsc")) and folder not in kept: kept.append(folder)
+	return kept
+
+func _remember_recent(folder: String) -> void:
+	var kept := recent_packs()
+	kept.erase(folder)
+	kept.push_front(folder)
+	_set_preference("workspace", "recent", kept.slice(0, RECENT))
+
+## Pack › Open a recent pack: the packs worked on lately, by name.
+func _fill_recent() -> void:
+	recent_menu.clear()
+	var found := recent_packs()
+	for index in found.size():
+		var folder: String = found[index]
+		var info := PackWorkspace.read_manifest(folder)
+		recent_menu.add_item(str(info.get("name", folder.get_file())) + ("   (open)" if folder == workspace.target else ""), index)
+		recent_menu.set_item_tooltip(index, folder)
+		recent_menu.set_item_disabled(index, folder == workspace.target)
+	if found.is_empty():
+		recent_menu.add_item("No packs opened yet", 0)
+		recent_menu.set_item_disabled(0, true)
+
+func _open_recent(index: int) -> void:
+	var found := recent_packs()
+	if index < 0 or index >= found.size() or not _entries_ready(): return
+	pending_action = "open"
+	_directory_selected(str(found[index]))
+
 func _load_packs(folders: Array) -> void:
 	if workspace.loading:
 		_show_error("Packs are still being loaded. Add more when they are in.")
@@ -993,33 +1036,22 @@ func _load_packs(folders: Array) -> void:
 	_refresh_diagnostics()
 
 func _confirmed() -> void:
-	if pending_action == "replace_target":
-		if not recovery_pending: drafts.discard(workspace.target)
-		_open_target(pending_path)
-	elif pending_action == "quit":
-		if not recovery_pending: drafts.discard(workspace.target)
-		playtest.stop()
-		playtest.clear()
-		get_window().hide()
-		workspace.settle()
-		get_tree().quit()
-	elif pending_action == "delete":
+	if pending_action == "delete":
 		_delete_selected()
+
+## Closes the editor: the game it started and the checks it runs end with it.
+func _close() -> void:
+	playtest.stop()
+	playtest.clear()
+	get_window().hide()
+	workspace.settle()
+	get_tree().quit()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if not _entries_ready():
 			return
-		if workspace.dirty_count() == 0:
-			playtest.stop()
-			playtest.clear()
-			get_window().hide()
-			workspace.settle()
-			get_tree().quit()
-		else:
-			pending_action = "quit"
-			confirm.dialog_text = "Discard unsaved edits and close? Save first to keep your work."
-			confirm.popup_centered()
+		_when_saved("close", _close)
 
 func _open_target(path: String) -> void:
 	var error := workspace.open_pack(path)
@@ -1040,6 +1072,7 @@ func _open_target(path: String) -> void:
 	_refresh_all()
 	_set_status("Working pack opened.")
 	_set_preference("workspace", "last_pack", workspace.target)
+	_remember_recent(workspace.target)
 	# The packs that belong with it are loaded behind the scenes; the check follows them.
 	var beside: Array = workspace.packs_beside() if bool(_preference("workspace", "load_beside", true)) else []
 	if not beside.is_empty(): _load_packs(beside)
@@ -1927,29 +1960,6 @@ func _on_canvas_changed(row: Dictionary) -> void:
 	var last: String = str(workspace.history.steps[workspace.history.cursor - 1].label) if workspace.history.cursor > 0 else "Changed"
 	_set_status(last + ".", true)
 
-func _create_pack() -> void:
-	var id := pack_id.text.strip_edges()
-	var display_name := pack_name.text.strip_edges()
-	if RegEx.create_from_string("^[a-z0-9][a-z0-9_-]*$").search(id) == null or display_name.is_empty() or "\n" in display_name:
-		_show_error("Enter a pack name and a lowercase ID using letters, numbers, underscores or hyphens.")
-		return
-	var folder := pack_parent.path_join(id)
-	if DirAccess.dir_exists_absolute(folder) or FileAccess.file_exists(folder):
-		_show_error("That folder already exists; choose a different ID.")
-		return
-	if DirAccess.make_dir_absolute(folder) != OK:
-		_show_error("Could not create the pack folder.")
-		return
-	var file := FileAccess.open(folder.path_join("pack.fsc"), FileAccess.WRITE)
-	if file == null:
-		DirAccess.remove_absolute(folder)
-		_show_error("Could not create the pack manifest.")
-		return
-	file.store_string("== pack " + id + "\nname: " + display_name + "\nversion: 0.1.0\nauthors: \nrequires: (none)\n")
-	file.close()
-	_open_target(folder)
-	_set_status("Pack created. Edit the manifest to add your author name and dependencies.")
-
 func _selected_value() -> String:
 	var indexes := values_list.get_selected_items()
 	if indexes.is_empty():
@@ -2002,63 +2012,12 @@ func _choose_image() -> void:
 		return
 	image_file_dialog.popup_centered_ratio(0.75)
 
-func _image_selected(path: String) -> void:
-	image_source = path
-	image_id.text = path.get_file().get_basename().to_lower().replace(" ", "_")
-	image_artist.text = str(_preference("images", "artist", ""))
-	image_link.text = ""
-	image_info_dialog.popup_centered()
-
-func _import_image() -> void:
-	var id := image_id.text.strip_edges()
-	var artist := image_artist.text.strip_edges()
-	var link := image_link.text.strip_edges()
-	var ext := image_source.get_extension().to_lower()
-	if RegEx.create_from_string("^[a-z0-9_][a-z0-9_.-]*$").search(id) == null or artist.is_empty() or "\n" in artist or "\n" in link or ext not in ["png", "jpg", "jpeg", "webp"]:
-		_show_error("Enter a lowercase image ID and an artist, and choose a PNG, JPEG or WebP image.")
-		return
-	for folder: String in workspace.pack_paths:
-		for extension in ["png", "jpg", "jpeg", "webp"]:
-			if FileAccess.file_exists(folder.path_join("images").path_join(id + "." + extension)):
-				_show_error("An image with that ID already exists in a loaded pack.")
-				return
-	for row: Dictionary in workspace.rows:
-		if row.def.type == "image" and row.def.id == id:
-			_show_error("Image credits with that ID already exist.")
-			return
-	var images := workspace.target.path_join("images")
-	var target_dir := DirAccess.open(workspace.target)
-	if target_dir != null and target_dir.is_link("images"):
-		_show_error("The images folder must be inside the working pack, not a link.")
-		return
-	if DirAccess.make_dir_recursive_absolute(images) != OK:
-		_show_error("Could not create the images folder.")
-		return
-	var image_dir := DirAccess.open(images)
-	if image_dir == null or image_dir.is_link("credits.fsc"):
-		_show_error("The image credits file must be inside the working pack, not a link.")
-		return
-	var destination := images.path_join(id + "." + ext)
-	if DirAccess.copy_absolute(image_source, destination) != OK:
-		_show_error("Could not copy the image into the pack.")
-		return
-	var credit_path := images.path_join("credits.fsc")
-	var credit_doc: PackDocument
-	if workspace.documents.has(credit_path):
-		credit_doc = workspace.documents[credit_path]
-	else:
-		credit_doc = PackDocument.new(credit_path, true)
-		workspace.documents[credit_path] = credit_doc
-	var eol := "\r\n" if "\r\n" in credit_doc.text else "\n"
-	var separator := "" if credit_doc.text.is_empty() else (eol if credit_doc.text.ends_with("\n") else eol + eol)
-	var credit := "== image " + id + eol + "artist: " + artist + (eol + "link: " + link if not link.is_empty() else "") + eol
-	credit_doc.change(credit_doc.text + separator + credit)
-	_set_preference("images", "artist", artist)
-	workspace.reindex()
+## Pictures came into the pack (PictureImport).
+func _pictures_imported(ids: Array, given: int) -> void:
 	_refresh_all()
-	image_info_dialog.hide()
-	_next_import.call_deferred()
-	_set_status("Image copied. Save all to write its artist credit.")
+	var what := "The picture %s is" % ids[0] if ids.size() == 1 else "%d pictures are" % ids.size()
+	var also := "" if given == 0 else " %d piece%s of content now show%s %s." % [given, "" if given == 1 else "s", "s" if given == 1 else "", "it" if ids.size() == 1 else "theirs"]
+	_set_status("%s in your pack.%s Save to keep the credits." % [what, also], true)
 
 func _declare_selected_dependency() -> void:
 	var indexes := references.get_selected_items()
@@ -2421,13 +2380,10 @@ func _files_dropped(files: PackedStringArray) -> void:
 	if workspace.target.is_empty():
 		_show_error("Open a working pack before dropping pictures.")
 		return
-	for path: String in files:
-		if path.get_extension().to_lower() in ["png", "jpg", "jpeg", "webp"]: import_queue.append(path)
-	_next_import()
-
-func _next_import() -> void:
-	if import_queue.is_empty(): return
-	_image_selected(import_queue.pop_front())
+	if not _entries_ready(): return
+	var found := PictureImport.pictures(Array(files))
+	if found.is_empty(): _set_status("Only pictures (PNG, JPEG, WebP) can be dropped here.")
+	else: picture_import.open(workspace, found)
 
 func _show_tour() -> void:
 	if tour == null: return

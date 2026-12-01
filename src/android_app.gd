@@ -77,8 +77,10 @@ static func package_id(game_id: String, public_key: PackedByteArray) -> String:
 
 # --- Building ----------------------------------------------------------------
 
-## Writes the game's package. Returns {"ok", "package": the app's ID} or {"error"}.
-static func build(runtime: String, content: String, out: String, name: String, game_id: String, key: Dictionary) -> Dictionary:
+## Writes the game's package. `icon` is the game's own icon picture, put in
+## place of the engine's in every size the package holds (GameIcon.android).
+## Returns {"ok", "package": the app's ID} or {"error"}.
+static func build(runtime: String, content: String, out: String, name: String, game_id: String, key: Dictionary, icon: Image = null) -> Dictionary:
 	var source := FileAccess.open(runtime, FileAccess.READ)
 	if source == null: return {"error": "The engine's Android package could not be opened: " + runtime}
 	var list := entries(source)
@@ -91,12 +93,19 @@ static func build(runtime: String, content: String, out: String, name: String, g
 	var manifest := renamed_manifest(unpacked(source, by_name[MANIFEST]), package)
 	var resources := renamed_resources(unpacked(source, by_name[RESOURCES]), name)
 	if manifest.is_empty() or resources.is_empty(): return {"error": "The engine's Android package is not as expected (its manifest or its names); the app was not made."}
+	var pictures: Dictionary = {}
+	if icon != null:
+		var now: Dictionary = {}
+		for entry: Dictionary in list:
+			if str(entry.name).begins_with("res/mipmap") and str(entry.name).get_file().begins_with("icon"): now[entry.name] = unpacked(source, entry)
+		pictures = GameIcon.android(icon, now)
 	var writer := Writer.new()
 	if not writer.start(out): return {"error": "The package could not be written: " + out}
 	for entry: Dictionary in list:
 		if str(entry.name).begins_with("META-INF/") and str(entry.name).get_extension().to_upper() in ["SF", "RSA", "DSA", "EC", "MF"]: continue  # an older kind of signature
 		if entry.name == MANIFEST: writer.add_bytes(MANIFEST, manifest)
 		elif entry.name == RESOURCES: writer.add_bytes(RESOURCES, resources)
+		elif pictures.has(entry.name): writer.add_bytes(str(entry.name), pictures[entry.name])
 		else: writer.add_as_it_is(entry, source)
 	if not writer.add_file(CONTENT, content): return {"error": "The content file could not be read: " + content}
 	var problem := writer.finish(key)

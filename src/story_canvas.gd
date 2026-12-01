@@ -1369,7 +1369,7 @@ func _open_picker(row: Dictionary, option: Dictionary, mode: String, initial_cat
 					if not FileAccess.file_exists(path): continue
 					seen[id] = true
 					var artist := workspace.preview_content().typed_value("image", id, "artist")
-					picker_entries.append({"label": id.capitalize() + " · " + str(pack.id), "value": id, "image_path": path, "category": "Images", "help": "Artist: " + (artist if not artist.is_empty() else "No credit entry yet") + "\nChoose Pack → Import image to add your own artwork.", "pack": pack.id, "root": pack.path})
+					picker_entries.append({"label": id.capitalize() + " · " + str(pack.id), "value": id, "image_path": path, "category": "Images", "help": "Artist: " + (artist if not artist.is_empty() else "No credit entry yet") + "\nChoose Pack → Import pictures to add your own artwork.", "pack": pack.id, "root": pack.path})
 					break
 	if mode == "effect" or _condition_mode():
 		for id: String in workspace.preview_content().all_of("condition"):
@@ -1503,7 +1503,7 @@ func _filter_picker() -> void:
 	picker_amount.hide()
 	picker_amount_label.hide()
 	picker_image.hide()
-	if picker_mode == "image" and picker_list.item_count == 0: picker_preview.text = "No matching artwork. Choose Pack → Import image, then reopen this chooser."
+	if picker_mode == "image" and picker_list.item_count == 0: picker_preview.text = "No matching artwork. Choose Pack → Import pictures, then reopen this chooser."
 
 func _preview_picker(_index: int) -> void:
 	picker_error.text = ""

@@ -28,9 +28,13 @@ const CODE_DIRECTORY := 0xfade0c02
 const SLOT_INFO := 1
 const SLOT_LIST := 3
 
+const ICON := "Contents/Resources/icon.icns"
+
 ## Writes `<name>.app` with the content file into a new zip, with `beside`
-## (file name -> text) next to the app. Returns what went wrong, or nothing.
-static func build(runtime_zip: String, content: String, out_zip: String, name: String, beside: Dictionary = {}) -> String:
+## (file name -> text or bytes) next to the app. `icon` is the game's own icon
+## file (GameIcon.icns), put in place of the engine's. Returns what went
+## wrong, or nothing.
+static func build(runtime_zip: String, content: String, out_zip: String, name: String, beside: Dictionary = {}, icon: PackedByteArray = PackedByteArray()) -> String:
 	var source := ZIPReader.new()
 	if source.open(runtime_zip) != OK: return "The engine's macOS app could not be opened: " + runtime_zip
 	var files: Array = Array(source.get_files()).filter(func(entry: String) -> bool: return not entry.ends_with("/"))
@@ -49,6 +53,11 @@ static func build(runtime_zip: String, content: String, out_zip: String, name: S
 	if hashes.is_empty(): return "The content file could not be read: " + content
 	var list_text := listed(source.read_file(root + LIST).get_string_from_utf8(), CONTENT.trim_prefix("Contents/"), hashes[0], hashes[1])
 	if list_text.is_empty(): return "The seal of the engine's macOS app is not as expected; the app was not made."
+	if not icon.is_empty() and root + ICON in files:
+		# The icon is a sealed file too: its hashes in the list become the new icon's.
+		var changed := relisted(list_text, ICON.trim_prefix("Contents/"), Marshalls.raw_to_base64(_hash(icon, HashingContext.HASH_SHA1)), Marshalls.raw_to_base64(_hash(icon, HashingContext.HASH_SHA256)))
+		if changed.is_empty(): icon = PackedByteArray()  # listed another way: the app keeps the engine's icon
+		else: list_text = changed
 	var list := list_text.to_utf8_buffer()
 	var code := source.read_file(program)
 	var sealed := seal(code, info, list)
@@ -60,7 +69,7 @@ static func build(runtime_zip: String, content: String, out_zip: String, name: S
 		var inside := entry.trim_prefix(root)
 		if not entry.begins_with(root): continue  # anything beside the app in the engine's zip
 		zip.start_file(top + inside, STARTABLE if entry == program else PLAIN)
-		zip.write_file(info if inside == INFO else list if inside == LIST else code if entry == program else source.read_file(entry))
+		zip.write_file(info if inside == INFO else list if inside == LIST else code if entry == program else icon if inside == ICON and not icon.is_empty() else source.read_file(entry))
 		zip.close_file()
 	var file := FileAccess.open(content, FileAccess.READ)
 	zip.compression_level = 0  # packed already
@@ -70,7 +79,7 @@ static func build(runtime_zip: String, content: String, out_zip: String, name: S
 	zip.compression_level = -1
 	for file_name: String in beside:
 		zip.start_file(file_name, PLAIN)
-		zip.write_file(str(beside[file_name]).to_utf8_buffer())
+		zip.write_file(beside[file_name] if beside[file_name] is PackedByteArray else str(beside[file_name]).to_utf8_buffer())
 		zip.close_file()
 	source.close()
 	return "" if zip.close() == OK else "The zip could not be finished: " + out_zip
@@ -129,6 +138,29 @@ static func listed(list: String, path: String, sha1: String, sha256: String) -> 
 	var key := "\t\t<key>%s</key>\n" % path.xml_escape()
 	list = list.replace(first, first + key + "\t\t<data>\n\t\t%s\n\t\t</data>\n" % sha1)
 	return list.replace(second, second + key + "\t\t<dict>\n\t\t\t<key>hash</key>\n\t\t\t<data>\n\t\t\t%s\n\t\t\t</data>\n\t\t\t<key>hash2</key>\n\t\t\t<data>\n\t\t\t%s\n\t\t\t</data>\n\t\t</dict>\n" % [sha1, sha256])
+
+## The list of sealed files with the hashes of a file that is already in it
+## changed, in both of its parts ("files" has the first hash, "files2" both);
+## empty when the file is not listed as expected.
+static func relisted(list: String, path: String, sha1: String, sha256: String) -> String:
+	var key := "<key>%s</key>" % path.xml_escape()
+	if list.count(key) != 2: return ""
+	var first := list.find(key)
+	var out := _with_data(list, first, sha1)
+	var second := out.find(key, first + key.length())
+	out = _with_data(out, second, sha1)
+	return _with_data(out, out.find("</data>", second) + 7, sha256) if not out.is_empty() else ""
+
+## The text with what the next <data> after `from` holds changed to `value`.
+static func _with_data(text: String, from: int, value: String) -> String:
+	var open := text.find("<data>", from) if from >= 0 and not text.is_empty() else -1
+	var close := text.find("</data>", open) if open >= 0 else -1
+	if close < 0: return ""
+	var inner := text.substr(open + 6, close - open - 6)
+	var kept := inner.strip_edges()
+	var lead := inner.left(inner.find(kept)) if not kept.is_empty() else inner
+	var trail := inner.substr(lead.length() + kept.length())
+	return text.left(open + 6) + lead + value + trail + text.substr(close)
 
 static func _big(data: PackedByteArray, at: int) -> int:
 	return (data[at] << 24) | (data[at + 1] << 16) | (data[at + 2] << 8) | data[at + 3]

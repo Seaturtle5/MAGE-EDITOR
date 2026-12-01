@@ -8,7 +8,7 @@ signal story_requested(row: Dictionary, field: String)
 
 const REFERENCES := {
 	"lives at": ["location"], "start": ["location"], "region": ["region"], "zone": ["zone"],
-	"form": ["form"], "purified": ["item"], "image": ["image"], "logo": ["image"], "background": ["image"],
+	"form": ["form"], "purified": ["item"], "image": ["image"], "logo": ["image"], "background": ["image"], "icon": ["image"],
 	"run by": ["character"], "found in": ["zone"], "items": ["item"], "at": ["location"],
 	"trades for": ["item"], "generic": ["event"], "leads to zone": ["zone"], "milk item": ["item"], "cum item": ["item"],
 	"cross infection": ["form"], "heat": ["heat"], "loading": ["image"], "condition": ["condition"], "sire anal tag": ["tag"],

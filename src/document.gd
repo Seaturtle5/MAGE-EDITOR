@@ -320,6 +320,13 @@ func save() -> String:
 	var exists_now := FileAccess.file_exists(path)
 	if exists_now != existed_at_open or (exists_now and FileAccess.get_file_as_string(path) != original):
 		return "File changed outside the editor. Save stopped: " + path
+	if text.strip_edges().is_empty():
+		# Nothing is left in it (the content it was made for was taken back): the file goes, and no empty one stays in the pack.
+		if exists_now and DirAccess.remove_absolute(path) != OK: return "Could not remove the emptied file: " + path
+		original = text
+		existed_at_open = false
+		_dirty_version = -1
+		return ""
 	# A sibling temporary file permits one atomic rename on the same volume.
 	var temporary := path + ".mage-tmp-" + str(OS.get_process_id())
 	if FileAccess.file_exists(temporary):

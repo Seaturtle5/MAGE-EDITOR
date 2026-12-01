@@ -101,7 +101,7 @@ The editor does not change the engine checkout. It keeps its preferences, recove
 
 | Where | What |
 |---|---|
-| Top bar | **Pack** (new, open, add another pack, import a picture, build the game), **Undo / Redo**, **Find anything**, **Create**, **Play**, the check result, and **Save**. The gear holds the theme, the interface size and Reduce motion. |
+| Top bar | **Pack** (new, open, recent packs, add another pack, import pictures, build the game), **Undo / Redo**, **Find anything**, **Create**, **Play**, the check result, and **Save**. The gear holds the theme, the interface size and Reduce motion. |
 | Library (left) | Everything in your pack by kind, and the other loaded packs folded away. Choose an entry to open it, or drag it into a story, onto the map or onto a matching picker. |
 | Home | Guided tasks, what you worked on with hints about what it still needs, and problems. |
 | Stories | The board: the opened story as a flow, the stories around it as cards. |
@@ -171,9 +171,19 @@ The game is taken from the engine checkout the editor was started with. A built 
 
 ## Building the game
 
-**Pack → Build the game…** makes the finished game from your pack. You give the game's name (the pack's title is offered), tick the packs that go into it (your pack and the packs it requires are ticked) and choose a folder. Unsaved changes are saved first.
+**Pack → Build the game…** makes the finished game from your pack. Unsaved changes are saved first.
 
-The editor asks the MAGE engine beside it to check the packs and pack them into one content file, `content.mage`, which players cannot open to read or change. A game with problems is not built: the problems are listed. Then the editor makes:
+| In the window | What it is for |
+|---|---|
+| **The game** | The game's name (the pack's title is offered) and its version. A version changed here is written into your pack and saved. |
+| **Packs in the game** | Your pack and the packs it needs are ticked. Ticking a pack ticks what it needs; **All**, **None** and **Needed** tick many at once (with something typed in the search box, the packs shown). A pack left out that another needs is said, and **Add them** ticks it. |
+| **Made for** | The engine to build with: the one beside the editor, or another version in a folder of its own (**Another…**; engines used before stay in the list). Tick the systems to make; a system whose engine file is not in that folder cannot be ticked and says which file is missing. |
+| **With it** | An archive for each system; whether the game's folder stays beside the archives; starting the game when it is built; files to put beside the game's program (a licence, a manual). The game's icon is the picture chosen as **Icon** on your pack's page. |
+| **Where** | The folder the game is made in. |
+
+A bar shows how far the build is, and **Stop** ends it. What you chose is offered again at the next build of the same pack.
+
+The editor asks the MAGE engine to check the packs and pack them into one content file, `content.mage`, which players cannot open to read or change. A game with problems is not built: the problems are listed, and a double-click on one opens it. Then the editor makes, each on a processor of its own:
 
 - a folder under the game's name with `content.mage`, the engine's programs under the game's name and a `README.txt` for players
 - one zip for each system to hand out (`My Game-windows.zip`, `My Game-linux.zip`), each with that system's program, `content.mage` and its README
@@ -181,7 +191,9 @@ The editor asks the MAGE engine beside it to check the packs and pack them into 
 - for Android, `My Game.apk`: the app with `content.mage` inside, the game's name, an ID of its own, signed with your key. The editor makes that key the first time and keeps it in its own folder (`android-key`); keep a copy, because an update of a game must be signed with the same key
 - for the web, a folder `My Game-web` with the game's page and `My Game-web.zip` with the page at its top, ready to upload to a web host (on itch.io, as a game played in the browser); a browser cannot open the game from a folder
 
-Nothing else is needed: no Godot and no other tool. The game is built for the systems whose engine lies beside the editor: `MAGE.exe` for Windows, `MAGE.x86_64` for Linux, `MAGE-macos.zip` for macOS, `MAGE-android.apk` for Android, the folder `MAGE-web` for the web.
+**The game's icon.** Choose a picture as **Icon** on your pack's page (a square PNG of 512 pixels or more is best). The running game shows it on its window, and the build puts it into the Windows program, the Mac app, the Android app and the web page, in the sizes each wants. A Linux program has no icon of its own. Not done: the Android app's icon keeps the engine's background colour behind the picture, and the name and version Windows shows in a program's properties are still the engine's.
+
+Nothing else is needed: no Godot and no other tool. The engine's files are `MAGE.exe` for Windows, `MAGE.x86_64` for Linux, `MAGE-macos.zip` for macOS, `MAGE-android.apk` for Android and the folder `MAGE-web` for the web.
 
 ## Working beside other packs
 
@@ -194,7 +206,7 @@ A pack rarely stands alone: it uses the base pack's items, another author's plac
 
 Without the packs it uses, a pack shows a problem for everything it takes from them. If your packs are not kept side by side, add them with **Pack → Add another pack**.
 
-**A pack of pictures.** A pack can hold pictures for other packs' content. On the pack's own page, **Art** says how they count: **Replaces** puts them in place of the content's own pictures, **Fallback** only fills gaps. Import the pictures (**Pack → Import a picture**), open the other pack's character, place, creature or item from the library, and choose the small **🖼** beside its name: your pack then adds the picture to that content, and the other pack's files stay as they are.
+**A pack of pictures.** A pack can hold pictures for other packs' content. On the pack's own page, **Art** says how they count: **Replaces** puts them in place of the content's own pictures, **Fallback** only fills gaps. Import the pictures (**Pack → Import pictures**, or drop the files on the window): many can come in at once, with one artist for all, and a picture named like a piece of content (`forest_fox.png` for the creature `forest_fox`) is given to that content in the same step. For the others, open the other pack's character, place, creature or item from the library and choose the small **🖼** beside its name. Either way your pack adds the picture to that content, and the other pack's files stay as they are.
 
 ## Finding and changing across the pack
 

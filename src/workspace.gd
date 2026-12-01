@@ -351,7 +351,7 @@ static func _manifest_of(parsed: FscParser.Result, folder: String) -> Dictionary
 		for part in definition.fields["requires"].value.split(","):
 			if not part.strip_edges().is_empty() and part.strip_edges() != "(none)":
 				requires.append(part.strip_edges())
-	return {"id": definition.id, "requires": requires, "path": folder, "manifest": folder.path_join("pack.fsc")}
+	return {"id": definition.id, "name": str(definition.fields["name"].value).strip_edges() if definition.fields.has("name") else "", "requires": requires, "path": folder, "manifest": folder.path_join("pack.fsc")}
 
 ## Takes what read_packs() brought into the workspace.
 func _adopt(read: Dictionary) -> void:
