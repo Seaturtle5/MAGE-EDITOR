@@ -748,8 +748,16 @@ static func value_label(path: String, workspace: PackWorkspace = null) -> String
 	if owner == "picked": return "the picked " + key
 	# Values the game itself keeps, named by what they are about.
 	var game_owners := {"check": "the last check's", "rescue": "the rescue's", "game": "the game's", "fight": "this fight's", "examined": "the examined weapon's",
-		"extend": "the extension's", "hunt": "the hunt's", "use": "the item use's", "vore": "the meal's", "shop": "the trade's"}
-	if game_owners.has(owner) and (workspace == null or workspace.rows_with_id(owner).is_empty()): return str(game_owners[owner]) + " " + key
+		"extend": "the extension's", "hunt": "the hunt's", "use": "the item use's", "vore": "the meal's", "shop": "the trade's",
+		"date": "the date's", "note": "the note's", "notes": "the notes'", "party": "the party's", "storage": "the storage's", "smell": "the smell's",
+		"gift": "the gift's", "infection": "the infection's", "part": "the body part's", "pregnancy": "the pregnancy's", "captivity": "the captivity's",
+		"play": "the repetition's", "change": "the change's", "sex": "the last sex's", "arrival": "the arrival's", "picking": "the pick-up's"}
+	if workspace == null or workspace.rows_with_id(owner).is_empty():
+		# A few read better whole than as "the owner's key".
+		if owner == "worn": return "something worn on the " + key
+		if owner == "places": return "places " + ("the player knows" if key == "known" else "in all") + " (how many)"
+		if owner == "offspring": return "children " + ("in all" if key == "total" else key) + " (how many)"
+		if game_owners.has(owner): return str(game_owners[owner]) + " " + key
 	if owner in ["event", "child", "fights", "enemy", "here", "quest"]: return ("the " if owner != "here" else "") + owner.replace("here", "this place's") + ("'s " if owner != "here" else " ") + key
 	return content_label("", owner, workspace) + "'s " + key
 

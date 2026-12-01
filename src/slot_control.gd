@@ -268,6 +268,12 @@ func _build_list() -> void:
 			if not str(part).strip_edges().is_empty(): entries.append(str(part).strip_edges())
 		show[0].call()
 
+## When a value the game keeps by itself means something, said beside it in the picker.
+const GAME_VALUE_WORDS := {"anywhere": "kept by the game", "place": "kept by the game: this place", "fight": "kept by the game: in a fight",
+	"captivity": "kept by the game: while the player is held", "pregnancy": "kept by the game: a pregnancy", "child": "kept by the game: the child spoken of",
+	"worn": "kept by the game: what the player wears", "repeat": "kept by the game: a story played several times",
+	"change": "kept by the game: in a value's change text", "sex": "kept by the game: after sex"}
+
 func _value_picker(kind: String) -> PickerButton:
 	var button := PickerButton.new()
 	var wanted: String = VALUE_KINDS.get(kind, "")
@@ -286,6 +292,12 @@ func _value_picker(kind: String) -> PickerButton:
 		if wanted in ["", "number"]:
 			for key: String in Validator.PLAYER_VALUES:
 				if not declared.has("player." + key): result.append({"value": "player." + key, "label": "the player's " + key.replace("_", " ").replace(".", " "), "detail": "player"})
+			# What the game keeps by itself (the turn, the last check's roll, the enemy's health…): the
+			# engine's own list, so nothing here has to be known by name.
+			var groups := GameValues.by_group()
+			for group: String in groups:
+				for path: String in groups[group]:
+					if not declared.has(path): result.append({"value": path, "label": BlockCatalog.value_label(path, workspace), "detail": str(GAME_VALUE_WORDS.get(group, "kept by the game"))})
 		return result
 	if not wanted.is_empty() and wanted != "list":
 		button.commands = [{"label": "+ New " + str(VALUE_WORDS[wanted]) + "…", "action": func() -> void: _new_value(button, wanted)}]
