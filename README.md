@@ -167,7 +167,7 @@ A place stands where the game's own layout puts it: north is up, places joined b
 
 **▶ Play** in the top bar starts the real game on your pack as it is now, unsaved changes included, in its own window: from a starting point of the game, at the selected place, or straight into the story you are working on (**▶ Try it** above the blocks does the same). The story plays for the sample player chosen in the preview: its sex, its body form, its level and the values set for it. The game uses its own saves and settings for this; your own saves and the other packs are not touched. A pack with problems is not started; the first problem is shown instead.
 
-**The way back.** While you play, the game notes the passages it shows. Open **▶ Play** again and it lists the last ones, the newest first; choose one and the editor opens its block, ready to change. With a whole game beside your pack, the game checks only your pack when it starts, so a try-out starts in seconds.
+**The way back.** While you play, the game notes the passages it shows. Open **▶ Play** again and it lists the last ones, the newest first; choose one and the editor opens its block, ready to change. With a whole game beside your pack, the game checks only your pack when it starts, so a try-out starts in seconds. Play uses the engine beside the editor; if you keep the engine in a folder of its own, choose that folder once in **Pack → Build the game** (**Another…**) and Play uses it too.
 
 The game is taken from the engine checkout the editor was started with. A built editor uses the MAGE engine's program lying in the same folder as its own (`MAGE.exe`, `MAGE.x86_64`); an `editor.cfg` beside the editor can name another game program (`program=` under `[game]`).
 
