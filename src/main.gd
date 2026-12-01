@@ -623,7 +623,7 @@ func _open_pack_page() -> void:
 	if not pack.is_empty(): _open_world_content(pack)
 
 ## The least width at which the row of pages keeps its words.
-const PAGES_WITH_WORDS := 560.0
+const PAGES_WITH_WORDS := 515.0
 
 ## The row of pages (Home, Stories, Map…) in the room the middle of the window
 ## has: with little room the pages keep their icons and lose their words (the
@@ -2349,7 +2349,7 @@ func _build_workflow() -> void:
 	tour.add_child(tour_body)
 	var next := tour.add_button("Next", false)
 	next.pressed.connect(func() -> void:
-		tour_step = (tour_step + 1) % 5
+		tour_step = (tour_step + 1) % 6
 		_update_tour())
 	add_child(tour)
 	_history_changed()
@@ -2490,7 +2490,7 @@ func _show_tour() -> void:
 	AuthoringLayout.popup(tour, Vector2i(520, 260))
 
 func _update_tour() -> void:
-	var steps := ["1 / 5 · The library\nOn the left is everything in your pack, by kind, and the other packs you loaded. Choose an entry to open it, or drag it into a story or onto the map.", "2 / 5 · Home\nChoose a task on Home: talk to a character, make an item, start a quest. A task asks a few questions and builds the pieces, connected. One Undo takes it all back.", "3 / 5 · Stories and blocks\nOn Stories, each card is a story. Select one to see its blocks on the right. Every block is a sentence; the coloured parts can be changed. Add with + Text, + Action or + More.", "4 / 5 · Preview and Play\nUnder the blocks you read the story as a sample player would. Play, in the top bar, starts the real game on your pack with its own saves.", "5 / 5 · Check and save\nThe tick in the top bar checks your pack with the game engine. Save writes your changes. Every change can be undone, and unsaved work is kept for you if something goes wrong."]
+	var steps := ["1 / 6 · The library\nOn the left is everything in your pack, by kind, and the other packs you loaded. Choose an entry to open it, or drag it into a story or onto the map.", "2 / 6 · Home\nChoose a task on Home: talk to a character, make an item, start a quest. A task asks a few questions and builds the pieces, connected. One Undo takes it all back.", "3 / 6 · Stories and blocks\nOn Stories, each card is a story. Select one to see its blocks on the right. Every block is a sentence; the coloured parts can be changed. Add with + Text, + Action or + More.", "4 / 6 · Preview and Play\nUnder the blocks you read the story as a sample player would. Play, in the top bar, starts the real game on your pack with its own saves. Open Play again and it lists what the game just showed: choose a passage to open its block.", "5 / 6 · Check and save\nThe tick in the top bar checks your pack with the game engine. Save writes your changes. Every change can be undone, and unsaved work is kept for you if something goes wrong.", "6 / 6 · Your own pack, and the finished game\nPack › New pack starts a game of your own from its name alone; it can be played at once. Pictures are dropped on the window, many at a time. When the game is ready, Pack › Build the game makes it for Windows, Linux, macOS, Android and the web."]
 	tour_text.text = steps[tour_step]
 
 

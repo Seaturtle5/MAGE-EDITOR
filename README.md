@@ -93,7 +93,7 @@ Then, in this folder:
 
 `--engine` points to the MAGE checkout (the folder that contains `engine/`). You can set `MAGE_ENGINE` instead; the launcher also looks for an engine folder beside this one. To use another Godot program, set `GODOT` or pass `--godot /path/to/godot`.
 
-The first launch opens a working copy of the engine's example adventure, so you can look around and change things freely. To work on your own pack, choose **Pack → Open pack…** and pick its folder, or **Pack → New pack…**.
+The first launch opens a working copy of the engine's example adventure, so you can look around and change things freely. To work on your own pack, choose **Pack → Open pack…** and pick its folder (**Open a recent pack** lists the last eight), or **Pack → New pack…**: give it a name and say what it is. A game of its own gets a title, a first place and a starting point, so **Play** starts it at once; more content for a game names the packs it builds on; a pack of pictures says whether its pictures fill in or replace. Leaving a pack with unsaved changes asks whether to save them.
 
 The editor does not change the engine checkout. It keeps its preferences, recovery drafts and the saves of test plays in its own folder.
 
