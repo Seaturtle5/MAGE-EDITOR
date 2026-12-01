@@ -2510,7 +2510,7 @@ func _story_drop(data: Dictionary, position: Vector2) -> void:
 	var target: Dictionary = story_canvas.context_row
 	for name: StringName in story_canvas.graph_rows:
 		var card := story_canvas.graph.get_node(NodePath(name)) as Control
-		if card != null and Rect2(card.position, card.size * story_canvas.graph.zoom).has_point(position):
+		if card != null and card.visible and Rect2(card.position, card.size * story_canvas.graph.zoom).has_point(position):
 			target = story_canvas.graph_rows[name]
 			break
 	if content.is_empty(): return

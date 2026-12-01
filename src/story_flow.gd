@@ -1,17 +1,24 @@
 class_name StoryFlow
 extends RefCounted
-## One story as a flow, read from left to right: what starts it, runs of text
+## One story as a flow, read from the top down: what starts it, runs of text
 ## and actions, every check with a way out for each answer, the player's
-## responses, fights, and where it ends or goes on. The board draws this for
-## the story in focus; nothing here changes a file.
+## responses, fights, and where it ends or goes on. What follows a part stands
+## under it; what a check's answer or a response leads to stands to its right.
+## The board draws this for the story in focus; nothing here changes a file.
 
 ## More nodes than this and the parts further in are folded into one node each.
 const MAX_NODES := 60
 ## Lines of text and actions listed in one node before "more".
 const MAX_LINES := 5
-const COLUMN := 330.0
-const WIDTH := 280.0
-const GAP := 26.0
+## From one column of the flow to the next, how wide a node is, and the room
+## under a node: the lines that meet above the next one turn there.
+const COLUMN := 290.0
+const WIDTH := 244.0
+const GAP := 30.0
+## A node's title and one of its rows, as they are reckoned with until the board
+## has measured them: what a way out leads to stands level with its row.
+const TITLE := 40.0
+const ROW := 27.0
 const RUN := ["text", "effect", "show", "page_break", "play"]
 ## Letters of a line that are laid out; the rest is in its tooltip and in the side editor.
 const SHOWN := 90
@@ -26,7 +33,8 @@ const STARTS := {
 	"locked text": "When the player tries %s while it is locked", "going text": "When the player goes through %s",
 }
 
-## {name, kind, icon, title, line, keys, rows, column, y, height}; `keys` are the blocks
+## {name, kind, icon, title, line, keys, rows, column, y, height}: column 0 is the story's
+## own, under its card, and y is counted from the first node's top; `keys` are the blocks
 ## the node stands for (as StoryGraph.structure() names them); a row is {text, muted, tip, port}
 ## where port is absent or says what its way out is: {kind: "next" | "response" | "continuation" | "play", ...}.
 var nodes: Array[Dictionary] = []
@@ -35,12 +43,22 @@ var links: Array[Dictionary] = []
 var bottom := 0.0
 var columns := 1
 var folded := 0
+## Where the card of a story this one leads to stands: {column, y} by story ID.
+## Only stories whose card's height `place()` was told have one.
+var slots: Dictionary = {}
 
 var _row: Dictionary
 var _workspace: PackWorkspace
 var _children: Dictionary = {}
 var _is_menu := false
 var _by_name: Dictionary = {}
+## The flow as it is laid out: a list of {node, parts, ways} and {story, parts, ways},
+## where each part is such a list again, one column further right, and `ways`
+## names the way out each part is reached by (-1 when it is not one of the node's own).
+var _items: Array = []
+var _end := ""
+var _slotted: Dictionary = {}
+var _heights: Dictionary = {}
 
 static func build(row: Dictionary, workspace: PackWorkspace) -> StoryFlow:
 	var flow := StoryFlow.new()
@@ -50,21 +68,95 @@ static func build(row: Dictionary, workspace: PackWorkspace) -> StoryFlow:
 	for entry: Dictionary in StoryGraph.structure(row):
 		if not flow._children.has(entry.parent): flow._children[entry.parent] = []
 		flow._children[entry.parent].append(entry)
-	var result := flow._sequence("", 1, 0.0, [["start", 0]], 0, {})
-	flow.columns = int(result.column)
-	flow.bottom = float(result.bottom)
+	var result := flow._sequence("", [["start", 0]], 0, {})
+	flow._items = result.items
 	var tails: Array = result.tails
 	if not tails.is_empty():
 		# Whatever runs to the end of the story meets here. From here the story
 		# can be sent on to another one.
-		var end := flow._node("end", "⏹", "Ends here", 0, flow.columns, 0.0)
+		var end := flow._node("end", "⏹", "Ends here", 0)
 		end.rows.append({"text": "Back to the list of responses" if flow._is_menu else "The story is over.", "muted": true, "tip": ""})
 		end.rows.append({"text": "➜ Then go on with…", "muted": true, "tip": "Drag this dot to another story to go on with it when this one is over.", "port": {"kind": "continuation"}})
 		flow._size(end)
+		flow._end = end.name
 		for tail: Array in tails: flow.links.append({"from": tail[0], "port": tail[1], "to": end.name})
-		flow.columns += 1
-		flow.bottom = maxf(flow.bottom, end.height)
+	flow.place()
 	return flow
+
+## Gives every node its place. `heights` holds what the board measured: a node's
+## drawn height by its name, how far down a line enters it ("in:" and its name)
+## and leaves it ("out:", its name, ":" and the way out), and the same for the
+## card of a story it leads to ("story:" and its ID, "in:story:" and its ID).
+## Without them it reckons with the heights worked out from the rows.
+func place(heights: Dictionary = {}) -> void:
+	_heights = heights
+	slots.clear()
+	for entry: Dictionary in nodes:
+		if heights.has(entry.name): entry.height = float(heights[entry.name])
+	var result := _place(_items, 0, 0.0)
+	columns = maxi(1, int(result.columns))
+	bottom = float(result.bottom)
+	var end := node(_end)
+	if not end.is_empty():
+		end.column = 0
+		end.y = bottom + GAP if bottom > 0.0 else 0.0
+		bottom = float(end.y) + float(end.height)
+
+## Lays `items` out under each other in `column` from `y` down; what a node's ways
+## out lead to goes one column further right, each part under the one before.
+func _place(items: Array, column: int, y: float) -> Dictionary:
+	var top := y
+	var wide := column
+	for item: Dictionary in items:
+		var height := 0.0
+		var entry: Dictionary = {}
+		if item.has("story"):
+			if not _heights.has("story:" + str(item.story)): continue
+			height = float(_heights["story:" + str(item.story)])
+			slots[str(item.story)] = {"column": column, "y": y}
+		else:
+			entry = node(str(item.node))
+			entry.column = column
+			entry.y = y
+			height = float(entry.height)
+		wide = maxi(wide, column + 1)
+		var low := y + height
+		var at := y
+		for index in (item.parts as Array).size():
+			var part: Array = item.parts[index]
+			# What a way out leads to stands level with it where there is room: the line to it runs straight.
+			var level := at
+			if not part.is_empty() and not entry.is_empty() and int(item.ways[index]) >= 0: level = maxf(at, y + _leaves(entry, int(item.ways[index])) - _enters(part[0]))
+			var inner := _place(part, column + 1, level)
+			wide = maxi(wide, int(inner.columns))
+			if float(inner.bottom) > level:
+				low = maxf(low, float(inner.bottom))
+				at = float(inner.bottom) + GAP
+		y = low + GAP
+	return {"bottom": y - GAP if y > top else top, "columns": wide}
+
+## How far under a node's top the line of one of its ways out leaves it.
+func _leaves(entry: Dictionary, way: int) -> float:
+	var measured := "out:%s:%d" % [entry.name, way]
+	if _heights.has(measured): return float(_heights[measured])
+	var at := 0
+	var seen := 0
+	for line: Dictionary in entry.rows:
+		if line.has("port"):
+			if seen == way: break
+			seen += 1
+		at += 1
+	return TITLE + at * ROW + ROW * 0.5
+
+## How far under its top a line enters a node, or the card of a story, from the side.
+func _enters(item: Dictionary) -> float:
+	return float(_heights.get("in:story:" + str(item.story) if item.has("story") else "in:" + str(item.node), TITLE + ROW * 0.5))
+
+## The place kept for the card of a story the flow leads to: the first way to it has one.
+func _slot(story: String) -> Array:
+	if story.is_empty() or _slotted.has(story): return []
+	_slotted[story] = true
+	return [{"story": story, "parts": [], "ways": []}]
 
 func node(name: String) -> Dictionary:
 	return _by_name.get(name, {})
@@ -91,16 +183,16 @@ func targets() -> Array:
 		if link.has("story") and link.story not in out: out.append(link.story)
 	return out
 
-func _node(kind: String, icon: String, title: String, line: int, column: int, y: float) -> Dictionary:
-	var entry := {"name": "flow_%d" % nodes.size(), "kind": kind, "icon": icon, "title": title, "line": line, "keys": [], "rows": [], "column": column, "y": y, "height": 0.0}
+func _node(kind: String, icon: String, title: String, line: int) -> Dictionary:
+	var entry := {"name": "flow_%d" % nodes.size(), "kind": kind, "icon": icon, "title": title, "line": line, "keys": [], "rows": [], "column": 0, "y": 0.0, "height": 0.0}
 	nodes.append(entry)
 	_by_name[entry.name] = entry
 	return entry
 
-## How tall a node is drawn: a line of text takes two rows of words, the rest one.
+## How tall a node is drawn, until the board has measured it: a line of text takes two rows of words, the rest one.
 func _size(entry: Dictionary) -> void:
 	var height := 46.0
-	for line: Dictionary in entry.rows: height += 46.0 if line.get("prose", false) else 27.0
+	for line: Dictionary in entry.rows: height += 46.0 if line.get("prose", false) else ROW
 	entry.height = maxf(height, 73.0)
 
 ## The output port a row of a node is.
@@ -110,12 +202,12 @@ func _port_index(entry: Dictionary, row_index: int) -> int:
 		if entry.rows[index].has("port"): at += 1
 	return at
 
-## Lays out the blocks inside `parent` from `column` on, at height `y`, reached
-## from `tails` ([node, port] pairs). Returns the column after them, how far
-## down they reach and the ways out that run on to whatever follows.
-func _sequence(parent: String, column: int, y: float, tails: Array, depth: int, option: Dictionary) -> Dictionary:
+## Reads the blocks inside `parent`, reached from `tails` ([node, port] pairs),
+## into nodes. Returns them as they are laid out (see `_items`) and the ways out
+## that run on to whatever follows.
+func _sequence(parent: String, tails: Array, depth: int, option: Dictionary) -> Dictionary:
 	var kids: Array = _children.get(parent, [])
-	var reach := y
+	var items: Array = []
 	var index := 0
 	while index < kids.size():
 		var entry: Dictionary = kids[index]
@@ -123,23 +215,32 @@ func _sequence(parent: String, column: int, y: float, tails: Array, depth: int, 
 		if nodes.size() >= MAX_NODES:
 			# Too much to draw: the rest of this part is one node that opens in the side editor.
 			var rest := kids.size() - index
-			var more := _node("more", "⋯", "%d more block%s" % [rest, "" if rest == 1 else "s"], int(entry.line), column, y)
+			var more := _node("more", "⋯", "%d more block%s" % [rest, "" if rest == 1 else "s"], int(entry.line))
 			for at in range(index, kids.size()): more.keys.append(kids[at].key)
 			more.rows.append({"text": "Shown in the blocks on the right", "muted": true, "tip": "This story is long: the board draws its first parts. Click to find these blocks in the side editor.", "port": {"kind": "next"}})
 			_size(more)
 			folded += rest
 			for tail: Array in tails: links.append({"from": tail[0], "port": tail[1], "to": more.name})
-			return {"column": column + 1, "bottom": maxf(reach, y + float(more.height)), "tails": [[more.name, 0]]}
+			items.append({"node": more.name, "parts": [], "ways": []})
+			return {"items": items, "tails": [[more.name, 0]]}
 		if kind in RUN:
 			var run: Array = []
 			while index < kids.size() and str(kids[index].node.kind) in RUN:
 				run.append(kids[index])
 				index += 1
-			var made := _run(run, column, y)
+			var made := _run(run)
 			for tail: Array in tails: links.append({"from": tail[0], "port": tail[1], "to": made.name})
 			tails = [[made.name, 0]]
-			column += 1
-			reach = maxf(reach, y + float(made.height))
+			var item := {"node": made.name, "parts": [], "ways": []}
+			# A story it plays stands beside it.
+			for row_index in (made.rows as Array).size():
+				var line: Dictionary = made.rows[row_index]
+				if line.get("port", {}).get("kind", "") != "play": continue
+				var played := _slot(StoryGraph.play_target(line.port.node))
+				if played.is_empty(): continue
+				(item.parts as Array).append(played)
+				(item.ways as Array).append(_port_index(made, row_index))
+			items.append(item)
 			continue
 		index += 1
 		if kind == "goto":
@@ -154,14 +255,22 @@ func _sequence(parent: String, column: int, y: float, tails: Array, depth: int, 
 						way.kind = "response"
 						way.line = int(option.line)
 				if target not in ["end", "back"]: links.append({"from": tail[0], "port": tail[1], "story": target})
+			if target not in ["end", "back"] and not tails.is_empty():
+				# The story it goes to stands where the way to it leaves: as what this
+				# part holds, or beside the node before it.
+				var place_for := _slot(target)
+				if not place_for.is_empty():
+					if items.is_empty(): items.append_array(place_for)
+					else:
+						(items[-1].parts as Array).append(place_for)
+						(items[-1].ways as Array).append(int(tails[0][1]) if tails[0][0] == items[-1].get("node", "") else -1)
 			if target in ["end", "back"] and not tails.is_empty():
-				var stop := _node("stop", "⏹" if target == "end" else "↩", "Ends here" if target == "end" else "Goes back", int(entry.line), column, y)
+				var stop := _node("stop", "⏹" if target == "end" else "↩", "Ends here" if target == "end" else "Goes back", int(entry.line))
 				stop.keys.append(entry.key)
 				stop.rows.append({"text": "The story is over." if target == "end" else "Back to the conversation it came from.", "muted": true, "tip": ""})
 				_size(stop)
 				for tail: Array in tails: links.append({"from": tail[0], "port": tail[1], "to": stop.name})
-				column += 1
-				reach = maxf(reach, y + float(stop.height))
+				items.append({"node": stop.name, "parts": [], "ways": []})
 			tails = []
 			continue
 		if kind not in ["if", "fight", "choices"]: continue
@@ -169,7 +278,7 @@ func _sequence(parent: String, column: int, y: float, tails: Array, depth: int, 
 		var made: Dictionary
 		match kind:
 			"if":
-				made = _node("if", "◇", "Check", int(entry.line), column, y)
+				made = _node("if", "◇", "Check", int(entry.line))
 				made.rows.append({"text": "Which of these holds?", "muted": true, "tip": "The first line that holds is followed."})
 				for part: Dictionary in parts:
 					var condition: String = part.node.condition
@@ -178,14 +287,14 @@ func _sequence(parent: String, column: int, y: float, tails: Array, depth: int, 
 				if not (entry.node["else"] is Array):
 					made.rows.append({"text": "Otherwise: carries on", "muted": true, "tip": "When none of the lines above holds, the story goes on with what follows.", "port": {"kind": "next"}, "through": true})
 			"fight":
-				made = _node("fight", "⚔", "Fight", int(entry.line), column, y)
+				made = _node("fight", "⚔", "Fight", int(entry.line))
 				made.rows.append({"text": "Against " + BlockCatalog.content_label("creature", str(entry.node.creature), _workspace), "tip": "The story waits here until the fight is over."})
 				for part: Dictionary in parts:
 					made.rows.append({"text": StoryEditor.OUTCOMES.get(str(part.node.label), str(part.node.label).capitalize()), "tip": "What happens after this result.", "port": {"kind": "next"}, "part": part.key})
 				if parts.size() < 3:
 					made.rows.append({"text": "Any other result: carries on", "muted": true, "tip": "After a result without its own part, the story goes on with what follows.", "port": {"kind": "next"}, "through": true})
 			"choices":
-				made = _node("choices", "☰", "The player chooses", int(entry.line), column, y)
+				made = _node("choices", "☰", "The player chooses", int(entry.line))
 				for part: Dictionary in parts:
 					var condition: String = part.node.get("condition", "")
 					var editable: bool = StoryGraph.transition(part.node).editable
@@ -197,9 +306,9 @@ func _sequence(parent: String, column: int, y: float, tails: Array, depth: int, 
 		else: made.keys.append(entry.key)
 		_size(made)
 		for tail: Array in tails: links.append({"from": tail[0], "port": tail[1], "to": made.name})
+		var item := {"node": made.name, "parts": [], "ways": []}
+		items.append(item)
 		var outs: Array = []
-		var far := column + 1
-		var at := y
 		for row_index in (made.rows as Array).size():
 			var line: Dictionary = made.rows[row_index]
 			if not line.has("port"): continue
@@ -210,22 +319,20 @@ func _sequence(parent: String, column: int, y: float, tails: Array, depth: int, 
 			var part_entry: Dictionary = {}
 			for part: Dictionary in parts:
 				if part.key == line.part: part_entry = part
-			var inner := _sequence(str(line.part), column + 1, at, [from], depth + 1, part_entry.node if kind == "choices" else {})
+			var inner := _sequence(str(line.part), [from], depth + 1, part_entry.node if kind == "choices" else {})
+			(item.parts as Array).append(inner.items)
+			(item.ways as Array).append(int(from[1]))
 			# After a response of a conversation the list shows again: nothing runs on.
 			if not (kind == "choices" and _is_menu and depth == 0): outs.append_array(inner.tails)
-			far = maxi(far, int(inner.column))
-			if float(inner.bottom) > at: at = float(inner.bottom) + GAP
 		tails = outs
-		column = far
-		reach = maxf(reach, maxf(at - GAP, y + float(made.height)))
-	return {"column": column, "bottom": reach, "tails": tails}
+	return {"items": items, "tails": tails}
 
 ## A run of text and actions as one node: its first lines, and how much more there is.
-func _run(run: Array, column: int, y: float) -> Dictionary:
+func _run(run: Array) -> Dictionary:
 	var texts := 0
 	for entry: Dictionary in run:
 		if entry.node.kind == "text": texts += 1
-	var made := _node("run", "💬" if texts > 0 else "⚙", "Text" if texts > 0 else "Actions", int(run[0].line), column, y)
+	var made := _node("run", "💬" if texts > 0 else "⚙", "Text" if texts > 0 else "Actions", int(run[0].line))
 	var shown := 0
 	for entry: Dictionary in run:
 		made.keys.append(entry.key)

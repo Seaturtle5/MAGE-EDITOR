@@ -72,53 +72,86 @@ var flow_names: Dictionary = {}
 ## The card of the story in focus: what starts it, and where its flow begins.
 var focus_card := StringName()
 var _flow_drawn := false
+## Which row of a node of the flow each of its ways out is, by the node's name.
+var flow_ports: Dictionary = {}
+## The lines around the story in focus, as the board is asked to draw them: [node it leaves, way out, node it enters, leaves at its dot].
+var wires: Array = []
+## The flow of the story in focus as it was read last, and what it was read from.
+var _model: StoryFlow
+var _model_mark := ""
+## Whether a story leads to another, by what it holds and the other's ID.
+var _leads: Dictionary = {}
+var _start_slot := 0
+## Whether the nodes on the board have been laid out since they were made. Until
+## then nothing asks a node where its dots are: a node asked too early keeps
+## answering that it has none.
+var _laid_out := false
+var help_label: Label
 ## Bubbles that float along the lines the way they lead (arrowheads with Reduce motion).
 var bubbles: FlowBubbles
-const FLOW_ORIGIN := Vector2(40, 50)
+const FLOW_ORIGIN := Vector2(16, 16)
+## A node of the flow is never drawn smaller than this share of its size: its words stay readable.
+const SMALLEST := 0.85
+## How round a line's turn is, and how far before a column the lines to it and from it turn.
+const TURN := 8.0
+## The lines to the right turn in lanes of their own before the next column, the
+## upper way out nearest to it, so they neither cover nor cross each other.
+const SIDE_LANE := 8.0
+const LANE_STEP := 7.0
+const LANES := 5
+## A line around what stands under its node turns down before the node's own column.
+const DOWN_LANE := 4.0
 const FLOW_TINTS := {"start": "event", "run": "scene", "if": "values", "choices": "item", "fight": "creature", "end": "quest", "stop": "quest", "more": "pack"}
 
 func _ready() -> void:
 	var toolbar := HFlowContainer.new()
 	add_child(toolbar)
-	var hint := Label.new()
-	hint.text = "STORY BOARD"
-	toolbar.add_child(hint)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toolbar.add_child(spacer)
+	context_label = Label.new()
+	context_label.text = "Choose a story to start writing."
+	context_label.theme_type_variation = "MutedLabel"
+	context_label.add_theme_font_size_override("font_size", 13)
+	context_label.clip_text = true
+	context_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	context_label.custom_minimum_size.x = 150
+	context_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	context_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	context_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	toolbar.add_child(context_label)
 	var create := Button.new()
-	create.text = "+ Story node"
+	create.text = "+ Story"
+	create.tooltip_text = "Write a new story. It gets a card of its own, which other stories can lead to."
 	create.pressed.connect(func() -> void: new_story_requested.emit())
 	toolbar.add_child(create)
 	scope_button = Button.new()
-	scope_button.text = "Show all stories"
+	scope_button.text = "All stories"
+	scope_button.tooltip_text = "Every story as a card, without the flow of one of them."
 	scope_button.pressed.connect(func() -> void:
 		show_everything = not show_everything
-		scope_button.text = "Show related stories" if show_everything else "Show all stories"
+		scope_button.text = "One story" if show_everything else "All stories"
 		refresh())
 	toolbar.add_child(scope_button)
 	var arrange := Button.new()
 	arrange.text = "Tidy up"
-	arrange.tooltip_text = "Arrange the cards from left to right, following how the stories lead to each other."
+	arrange.tooltip_text = "Put everything back in its place: the story from the top down, the stories around it beside it."
 	arrange.pressed.connect(tidy)
 	toolbar.add_child(arrange)
 	var focused := CheckButton.new()
 	focused.text = "Focus only"
+	focused.tooltip_text = "Only this story, without the cards of the stories around it."
 	focused.toggled.connect(func(enabled: bool) -> void:
 		focus_only = enabled
 		scope_button.disabled = enabled
 		refresh())
 	toolbar.add_child(focused)
-	context_label = AuthoringLayout.label("Choose a story to start writing.", 14, true)
-	add_child(context_label)
-	var help := Label.new()
-	help.text = "Left to right: what starts the story, its text and actions, each check, the player's responses. Click a part to find its blocks on the right; click another story's card to open it."
-	help.tooltip_text = "Orange dots are ways you can lead elsewhere: drag one to another story's card. Right-click a line to remove its link. Blue lines follow from the blocks themselves."
-	help.mouse_filter = Control.MOUSE_FILTER_PASS
-	help.theme_type_variation = "MutedLabel"
-	help.add_theme_font_size_override("font_size", 12)
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(help)
+	help_label = Label.new()
+	help_label.text = "Read it from the top down. A check's answers and the player's responses lead to the right. Click a part to find its blocks; click another story's card to open it."
+	help_label.tooltip_text = help_label.text + "\nOrange dots are ways you can lead elsewhere: drag one to another story's card. Right-click a line to remove its link. Blue lines follow from the blocks themselves."
+	help_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	help_label.theme_type_variation = "MutedLabel"
+	help_label.add_theme_font_size_override("font_size", 12)
+	help_label.clip_text = true
+	help_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	add_child(help_label)
 	graph = DropSurface.new()
 	graph.workspace = workspace
 	graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -126,6 +159,7 @@ func _ready() -> void:
 	graph.minimap_enabled = false
 	graph.minimap_size = Vector2(170, 110)
 	graph.right_disconnects = true
+	graph.line_maker = line_between
 	graph.connection_request.connect(_connect_response)
 	graph.disconnection_request.connect(_disconnect_response)
 	graph.node_selected.connect(_node_selected)
@@ -146,10 +180,12 @@ func _ready() -> void:
 func configure(value: PackWorkspace) -> void:
 	workspace = value
 
-## Arranges the cards left to right, following how stories lead to each other.
+## Arranges the board again: the story in focus from the top down, or, with
+## every story shown, the cards left to right as the stories lead to each other.
 func tidy() -> void:
 	if _flow_drawn:
 		_place_focus()
+		_show_context()
 		return
 	var incoming: Dictionary = {}
 	var outgoing: Dictionary = {}
@@ -203,18 +239,19 @@ func refresh() -> void:
 		return
 	var timing := Perf.start()
 	context_row = _fresh_row(focused_script) if not focused_script.is_empty() else (_fresh_row(focused_definition) if not focused_definition.is_empty() else {})
-	context_label.text = "All loaded stories" if show_everything and not focus_only else ("Choose a story to start writing." if context_row.is_empty() else "%s › %s › %s" % [context_row.pack, EventTriggers.title_for(workspace, context_row.def.type, context_row.def.id), str(context_row.get("script_field", "Story")).capitalize()])
+	var which := "All loaded stories" if show_everything and not focus_only else ("Choose a story to start writing." if context_row.is_empty() else "%s › %s › %s" % [context_row.pack, EventTriggers.title_for(workspace, context_row.def.type, context_row.def.id), str(context_row.get("script_field", "Story")).capitalize()])
+	context_label.text = which
 	var visible_rows: Array = []
 	if focus_only and not context_row.is_empty():
 		visible_rows = [context_row]
 	elif not show_everything and not focused_id.is_empty():
-		# The story in focus, the content's own stories, and what is linked up
-		# to two steps away: found through the workspace's indexes, however
-		# many packs are loaded.
+		# The story in focus, the content's own stories, and the stories it is
+		# linked with: found through the workspace's indexes, however many
+		# packs are loaded. Those without a line to it are left out further down.
 		var relevant := {focused_id: true}
 		for candidate: Dictionary in workspace.rows_under(focused_id.get_slice(".", 0)): relevant[candidate.def.id] = true
 		var frontier: Array = relevant.keys()
-		for _step in 2:
+		for _step in 1:
 			var next: Array = []
 			for id: String in frontier:
 				for link: Dictionary in workspace.links_touching(id):
@@ -242,32 +279,39 @@ func refresh() -> void:
 		# Nothing is in focus: the stories of the working pack, not those of every pack loaded beside it.
 		for path: String in workspace._own_rows: visible_rows.append_array(workspace._own_rows[path].rows)
 		visible_rows.sort_custom(PackWorkspace._row_order)
-	context_label.text += " · " + ("This interaction only" if focus_only else ("All packs" if show_everything else ("The stories of your pack" if context_row.is_empty() else "Related stories · links up to two steps away")))
+	if focus_only or show_everything or context_row.is_empty(): context_label.text += " · " + ("This interaction only" if focus_only else ("All packs" if show_everything else "The stories of your pack"))
 	var shown: Array = []
 	for row: Dictionary in visible_rows:
 		if row.def.type in ["scene", "menu", "event", "character"] or row.has("script_field"): shown.append(row)
 	Perf.stop("board: which stories", timing)
 	timing = Perf.start()
-	# The story in focus comes first, as a flow; the stories it leads to follow it.
+	# The story in focus comes first, as a flow. Beside it stand only the stories
+	# with a line to it: the ones it leads to, and the ones that lead to it.
 	var with_flow: bool = not show_everything and not context_row.is_empty()
 	if with_flow:
 		var focus_key := _row_key(context_row)
-		var leads_to: Dictionary = {}
-		for link: Dictionary in workspace.links_touching(str(context_row.def.id)):
-			if link.from.def.id == context_row.def.id: leads_to[str(link.target)] = true
+		var mark := focus_key + _card_mark(context_row)
+		if _model == null or mark != _model_mark:
+			_model = StoryFlow.build(context_row, workspace)
+			_model_mark = mark
+		var targets := _model.targets()
+		var is_story: bool = context_row.def.type in ["scene", "menu"] and not context_row.has("script_field")
 		var first: Array = []
-		var next: Array = []
-		var rest: Array = []
+		var next: Dictionary = {}
+		var before: Array = []
 		var focus_story := _story_key(context_row)
 		for row: Dictionary in shown:
+			var id := str(row.def.id)
 			if _row_key(row) == focus_key:
 				if first.is_empty(): first.append(row)
 			# The same story under its content's own name (an event and its "play") is not drawn twice.
 			elif _story_key(row) == focus_story: continue
-			elif leads_to.has(str(row.def.id)) and not row.has("script_field"): next.append(row)
-			else: rest.append(row)
+			elif row.def.type in ["scene", "menu"] and not row.has("script_field") and id in targets:
+				# A story written in one pack and added to in others has one card: the one it is written in.
+				if not next.has(id) or row.def.mode == "define": next[id] = row
+			elif is_story and _leads_to(row, str(context_row.def.id)): before.append(row)
 		if first.is_empty(): first.append(context_row)
-		shown = first + next + rest
+		shown = first + next.values() + before
 	var more := maxi(0, shown.size() - MAX_CARDS)
 	if more > 0: shown = shown.slice(0, MAX_CARDS)
 	var keys: Array[String] = []
@@ -292,7 +336,7 @@ func refresh() -> void:
 			if name == focus_card: redraw_flow = true
 		if redraw_flow:
 			_build_flow()
-			_place_focus()
+			_settle_cards.call_deferred()
 	else:
 		graph.clear_connections()
 		for child: Node in graph.get_children():
@@ -306,6 +350,9 @@ func refresh() -> void:
 		card_marks.clear()
 		destinations.clear()
 		flow_names.clear()
+		flow_ports.clear()
+		wires.clear()
+		_laid_out = false
 		flow = null
 		focus_card = StringName()
 		_flow_drawn = with_flow
@@ -315,7 +362,7 @@ func refresh() -> void:
 			var row: Dictionary = shown[index]
 			var card := GraphNode.new()
 			card.name = "story_" + str(index)
-			card.custom_minimum_size.x = 300 if detailed_cards else 270
+			card.custom_minimum_size.x = 300.0 if detailed_cards else (StoryFlow.WIDTH if with_flow else 270.0)
 			var column := index % 3
 			card.position_offset = positions.get(keys[index], Vector2(45 + column * 380, y_offsets[column]))
 			card.dragged.connect(_moved.bind(keys[index]))
@@ -324,12 +371,8 @@ func refresh() -> void:
 			_fill_card(card, row, index)
 			card_marks[card.name] = _card_mark(row)
 			y_offsets[column] += maxf(250.0, card.get_combined_minimum_size().y + 100.0)
-		if with_flow:
-			_build_flow()
-			_place_focus()
+		if with_flow: _build_flow()
 		_settle_cards.call_deferred()
-	context_label.text += " · %d cards" % graph_rows.size() + (" (%d more not drawn: choose a story to see its neighbours)" % more if more > 0 else "")
-	if with_flow and flow != null and flow.folded > 0: context_label.text += " · a long story: %d blocks further in are only in the side editor" % flow.folded
 	Perf.stop("board: cards and flow", timing)
 	timing = Perf.start()
 	var context_key := _row_key(context_row) if not context_row.is_empty() else ""
@@ -339,7 +382,17 @@ func refresh() -> void:
 		_show_context.call_deferred()
 	Perf.stop("board: the story's blocks", timing)
 	timing = Perf.start()
+	# Placed first: the board reads a node's dots as soon as a node with a line is moved.
+	if with_flow: _place_focus()
 	_connect_cards()
+	var around := graph_rows.size() - (1 if with_flow else 0)
+	# What there is to see comes first: the line is cut where the buttons begin.
+	if with_flow: context_label.text = ("No other story leads here or follows" if around == 0 else "%d stor%s around it" % [around, "y" if around == 1 else "ies"]) + (" · this interaction only" if focus_only else "") + " · " + which
+	else: context_label.text += " · %d cards" % graph_rows.size()
+	if more > 0: context_label.text += " (%d more not drawn: choose a story to see its neighbours)" % more
+	if with_flow and flow != null and flow.folded > 0: context_label.text += " · a long story: %d blocks further in are only in the side editor" % flow.folded
+	context_label.tooltip_text = context_label.text
+	help_label.visible = with_flow
 	Perf.stop("board: lines", timing)
 
 ## Puts a card's content in: its title, summary and the dots its links start from.
@@ -368,15 +421,16 @@ func _tint(card: GraphNode, kind: String) -> void:
 		bar.bg_color = EditorTheme.color("raised").lerp(colour, 0.3 if not EditorTheme.light else 0.22)
 		card.add_theme_stylebox_override(state, bar)
 
-## One line of a flow node: a single row of words, cut where the node ends.
-func _flow_line(text: String, tip: String, muted: bool = false, prose: bool = false) -> Label:
+## One line of a flow node: what the player reads and what leads on get two
+## rows of words, the rest one, cut where the node ends.
+func _flow_line(text: String, tip: String, muted: bool = false, prose: bool = false, wraps: bool = false) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.custom_minimum_size = Vector2(StoryFlow.WIDTH - 34.0, 23.0)
 	label.add_theme_font_size_override("font_size", 13)
-	if prose:
-		# What the player reads gets two lines; a width first, or it is laid out a letter per line.
+	if prose or wraps:
+		# A width first, or it is laid out a letter per line.
 		label.size.x = StoryFlow.WIDTH - 34.0
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.max_lines_visible = 2
@@ -391,8 +445,9 @@ func _flow_line(text: String, tip: String, muted: bool = false, prose: bool = fa
 func _build_start(card: GraphNode, row: Dictionary) -> void:
 	var d: FscParser.Definition = row.def
 	card.title = "⚡ " + Wording.title(row) + (" · " + StoryEditor.story_name(row) if row.has("script_field") else "")
-	card.tooltip_text = "What starts this story. Its text, checks and responses follow to the right."
+	card.tooltip_text = "What starts this story. Its text, checks and responses follow underneath."
 	card.custom_minimum_size.x = StoryFlow.WIDTH
+	_fit_title(card)
 	_tint(card, "start")
 	var top := HBoxContainer.new()
 	card.add_child(top)
@@ -411,10 +466,11 @@ func _build_start(card: GraphNode, row: Dictionary) -> void:
 	top.add_child(open_details)
 	card.set_slot(0, d.type in ["scene", "menu"] and not row.has("script_field"), 0, EditorTheme.wire("in"), false, 0, Color.WHITE)
 	card.add_child(_flow_line("STARTS", "", true))
-	for sentence: String in StoryFlow.starts(row, workspace): card.add_child(_flow_line(sentence, sentence))
-	var slot := card.get_child_count()
-	card.add_child(_flow_line("▶ Then", "The story begins: follow the line.", true))
-	card.set_slot(slot, false, 0, Color.WHITE, true, 0, EditorTheme.wire("flow"))
+	for sentence: String in StoryFlow.starts(row, workspace): card.add_child(_flow_line(sentence, sentence, false, false, true))
+	_start_slot = card.get_child_count()
+	card.add_child(_flow_line("▼ Then", "The story begins: follow the line.", true))
+	# The story goes on underneath: its line leaves the card's lower edge, without a dot at the side.
+	card.set_slot(_start_slot, false, 0, Color.WHITE, true, 0, EditorTheme.wire("flow"), null, _blank())
 
 ## Draws the flow of the story in focus: one node for each part of it.
 func _build_flow() -> void:
@@ -423,58 +479,204 @@ func _build_flow() -> void:
 			graph.remove_child(child)
 			child.queue_free()
 	flow_names.clear()
+	flow_ports.clear()
 	flow = null
+	# Lines to the nodes that went must not be read against the ones that come: they are drawn again after this.
+	graph.clear_connections()
+	wires.clear()
+	_laid_out = false
 	if focus_card.is_empty() or not graph_rows.has(focus_card): return
-	flow = StoryFlow.build(graph_rows[focus_card], workspace)
+	flow = _model if _model != null else StoryFlow.build(graph_rows[focus_card], workspace)
+	# A dot is drawn where a line leaves or enters a node at its side. A line that
+	# runs on downwards has none: it leaves the node's lower edge and enters the next from above.
+	var leaves: Dictionary = {}
+	var enters: Dictionary = {}
+	for link: Dictionary in flow.links:
+		if link.from != "start" and _at_dot(link):
+			leaves[str(link.from) + ":" + str(link.port)] = true
+			if link.has("to"): enters[link.to] = true
 	for item: Dictionary in flow.nodes:
 		var card := GraphNode.new()
 		card.name = str(item.name)
 		card.title = str(item.icon) + " " + str(item.title)
 		card.custom_minimum_size.x = StoryFlow.WIDTH
 		card.tooltip_text = "Click to find this in the blocks on the right."
+		_fit_title(card)
 		_tint(card, str(item.kind))
 		var rows: Array = item.rows
+		var ports: Array = []
 		for index in rows.size():
 			var line: Dictionary = rows[index]
-			card.add_child(_flow_line(str(line.text), str(line.get("tip", "")), line.get("muted", false), line.get("prose", false)))
 			var way: String = line.get("port", {}).get("kind", "")
-			card.set_slot(index, index == 0, 0, EditorTheme.wire("in"), not way.is_empty(), 0, EditorTheme.wire("link") if way in ["response", "continuation", "play"] else EditorTheme.wire("flow"))
+			card.add_child(_flow_line(str(line.text), str(line.get("tip", "")), line.get("muted", false), line.get("prose", false), not way.is_empty() and not line.get("muted", false)))
+			var shown: bool = way in ["response", "continuation", "play"] or leaves.has(str(item.name) + ":" + str(ports.size()))
+			card.set_slot(index, index == 0, 0, EditorTheme.wire("flow"), not way.is_empty(), 0, EditorTheme.wire("link") if way in ["response", "continuation", "play"] else EditorTheme.wire("flow"), null if enters.has(item.name) else _blank(), null if shown else _blank())
+			if not way.is_empty(): ports.append(index)
 		graph.add_child(card)
 		flow_names[card.name] = item
+		flow_ports[card.name] = ports
 
-## Puts the story in focus top left with its flow, the stories it leads to on
-## the right of the flow, and the other cards in rows underneath.
+## Whether a line of the flow leaves its node at the dot of its way out, at the
+## side: one to a node further right, one that can be dragged elsewhere, and
+## one to another story's card. Any other runs on downwards.
+func _at_dot(link: Dictionary) -> bool:
+	if link.from == "start": return false
+	return link.has("story") or flow.port(str(link.from), int(link.port)).get("kind", "next") != "next" or int(flow.node(str(link.to)).column) > int(flow.node(str(link.from)).column)
+
+static var _no_dot: ImageTexture
+
+## A picture of nothing: a way out with it has no dot.
+static func _blank() -> ImageTexture:
+	if _no_dot == null: _no_dot = ImageTexture.create_from_image(Image.create_empty(2, 2, false, Image.FORMAT_RGBA8))
+	return _no_dot
+
+## A long title is cut where the card ends: beside a story every card is as wide as its column.
+func _fit_title(card: GraphNode) -> void:
+	for child: Node in card.get_titlebar_hbox().get_children():
+		if not (child is Label): continue
+		(child as Label).clip_text = true
+		(child as Label).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		(child as Label).tooltip_text = card.title
+		(child as Label).mouse_filter = Control.MOUSE_FILTER_PASS
+
+## How tall a card is drawn.
+func _height(card: GraphNode) -> float:
+	return maxf(card.size.y, card.get_combined_minimum_size().y)
+
+## Where a card stands and how large it is, in the board's own measure.
+func _rect(card: GraphNode) -> Rect2:
+	return Rect2(card.position_offset, Vector2(maxf(card.size.x, card.custom_minimum_size.x), _height(card)))
+
+## Puts the story in focus top left with its flow under it, each story it leads
+## to where the line to it leaves, and the stories that lead to it on its left.
 func _place_focus() -> void:
 	if flow == null or focus_card.is_empty(): return
 	var start := graph.get_node_or_null(NodePath(focus_card)) as GraphNode
 	if start == null: return
-	start.position_offset = FLOW_ORIGIN
-	var low := maxf(flow.bottom, maxf(170.0, start.get_combined_minimum_size().y))
+	_put(start, FLOW_ORIGIN)
+	var measured: Dictionary = {}
+	for name: StringName in flow_names:
+		var card := graph.get_node(NodePath(name)) as GraphNode
+		measured[str(name)] = _height(card)
+		# Where its lines enter and leave it, once it has been laid out.
+		if not _laid_out: continue
+		if card.get_input_port_count() > 0: measured["in:" + str(name)] = card.get_input_port_position(0).y
+		for index in card.get_output_port_count(): measured["out:%s:%d" % [name, index]] = card.get_output_port_position(index).y
+	for story: String in flow.targets():
+		if not destinations.has(story): continue
+		var card := graph.get_node(NodePath(destinations[story])) as GraphNode
+		measured["story:" + story] = _height(card)
+		if _laid_out and card.get_input_port_count() > 0: measured["in:story:" + story] = card.get_input_port_position(0).y
+	flow.place(measured)
+	var top := FLOW_ORIGIN + Vector2(0.0, _height(start) + StoryFlow.GAP)
 	for name: StringName in flow_names:
 		var item: Dictionary = flow_names[name]
-		(graph.get_node(NodePath(name)) as GraphNode).position_offset = FLOW_ORIGIN + Vector2(int(item.column) * StoryFlow.COLUMN, float(item.y))
-	var leads_to := flow.targets()
-	var right := FLOW_ORIGIN + Vector2((flow.columns + 0.25) * StoryFlow.COLUMN, 0)
-	var under := Vector2(FLOW_ORIGIN.x, FLOW_ORIGIN.y + low + 90.0)
-	var column := 0
-	var tallest := 0.0
+		_put(graph.get_node(NodePath(name)) as GraphNode, top + Vector2(int(item.column) * StoryFlow.COLUMN, float(item.y)))
+	var placed: Dictionary = {}
+	for story: String in flow.slots:
+		var card := graph.get_node_or_null(NodePath(destinations[story])) as GraphNode
+		if card == null: continue
+		_put(card, top + Vector2(int(flow.slots[story].column) * StoryFlow.COLUMN, float(flow.slots[story].y)))
+		placed[destinations[story]] = true
+	var before := FLOW_ORIGIN - Vector2(StoryFlow.COLUMN, 0.0)
 	for name: StringName in graph_rows:
-		if name == focus_card: continue
+		if name == focus_card or placed.has(name): continue
 		var card := graph.get_node_or_null(NodePath(name)) as GraphNode
 		if card == null: continue
-		var row: Dictionary = graph_rows[name]
-		var height := maxf(130.0, card.get_combined_minimum_size().y)
-		if destinations.get(str(row.def.id), StringName()) == name and str(row.def.id) in leads_to:
-			card.position_offset = right
-			right.y += minf(height, 260.0) + 30.0
-		else:
-			card.position_offset = under + Vector2(column * 300.0, 0)
-			tallest = maxf(tallest, minf(height, 260.0))
-			column += 1
-			if column == 4:
-				column = 0
-				under.y += tallest + 40.0
-				tallest = 0.0
+		_put(card, before)
+		before.y += _height(card) + StoryFlow.GAP
+
+## Moves a card only when it stands elsewhere: the board draws a moved card's
+## lines again at once, which it cannot do for a node it has not laid out yet.
+func _put(card: GraphNode, at: Vector2) -> void:
+	if not card.position_offset.is_equal_approx(at): card.position_offset = at
+
+## The line between two dots, as the board draws it: around the story in focus
+## the lines run straight and turn at right angles; any other is the board's own curve.
+func line_between(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var zoom := graph.zoom
+	for wire: Array in wires:
+		var a: GraphNode = wire[0]
+		var b: GraphNode = wire[2]
+		if not is_instance_valid(a) or not is_instance_valid(b) or int(wire[1]) >= a.get_output_port_count() or b.get_input_port_count() == 0: continue
+		var out := (a.position_offset + a.get_output_port_position(wire[1])) * zoom
+		if absf(out.x - from.x) > 1.5 or absf(out.y - from.y) > 1.5: continue
+		var into := (b.position_offset + b.get_input_port_position(0)) * zoom
+		if absf(into.x - to.x) > 1.5 or absf(into.y - to.y) > 1.5: continue
+		var points := _route(a, int(wire[1]), b, wire[3])
+		if points.size() < 2: break
+		for index in points.size(): points[index] *= zoom
+		return points
+	return DropSurface.curve(from, to, graph.connection_lines_curvature)
+
+## How a line of the flow runs, in the board's own measure; empty for the board's own curve.
+func _route(a: GraphNode, port: int, b: GraphNode, at_dot: bool) -> PackedVector2Array:
+	var from_rect := _rect(a)
+	var to_rect := _rect(b)
+	var out := a.position_offset + a.get_output_port_position(port)
+	var into := b.position_offset + b.get_input_port_position(0)
+	if to_rect.position.x >= from_rect.end.x - 1.0:
+		# To the right: straight when level, or out, along the lane before the column, and in.
+		if absf(out.y - into.y) <= 4.0: return PackedVector2Array([out, Vector2(into.x, out.y)])
+		var lane := maxf(to_rect.position.x - SIDE_LANE - LANE_STEP * mini(port, LANES), from_rect.end.x + 6.0)
+		return _rounded([out, Vector2(lane, out.y), Vector2(lane, into.y), into])
+	if at_dot: return PackedVector2Array()
+	# Downwards: from the node's lower edge to the top of the next.
+	var from := Vector2(from_rect.get_center().x, from_rect.end.y)
+	var to := Vector2(to_rect.get_center().x, to_rect.position.y)
+	if to.y < from.y + 6.0: return PackedVector2Array()
+	# Straight down when the next one stands right under it, also when the two are not equally wide.
+	if absf(from.x - to.x) <= 30.0: return PackedVector2Array([Vector2(to.x, from.y), to])
+	var meet := to.y - StoryFlow.GAP * 0.5
+	if _clear_under(a, from.x, from.y, meet): return _rounded([from, Vector2(from.x, meet), Vector2(to.x, meet), to])
+	# Something stands under it: around it, along the lane before its column.
+	var lane := from_rect.position.x - DOWN_LANE
+	var first := minf(from.y + StoryFlow.GAP * 0.5, meet)
+	return _rounded([from, Vector2(from.x, first), Vector2(lane, first), Vector2(lane, meet), Vector2(to.x, meet), to])
+
+## Whether nothing stands right under a node, between two heights.
+func _clear_under(card: GraphNode, x: float, from: float, to: float) -> bool:
+	for child: Node in graph.get_children():
+		if child == card or not (child is GraphNode) or not (child as GraphNode).visible: continue
+		var rect := _rect(child as GraphNode)
+		if rect.position.x - 4.0 <= x and x <= rect.end.x + 4.0 and rect.position.y < to and rect.end.y > from: return false
+	return true
+
+## A line through `points` with its turns rounded.
+func _rounded(points: Array) -> PackedVector2Array:
+	var out := PackedVector2Array([points[0]])
+	for index in range(1, points.size() - 1):
+		var before: Vector2 = points[index - 1]
+		var corner: Vector2 = points[index]
+		var after: Vector2 = points[index + 1]
+		var radius := minf(TURN, minf(before.distance_to(corner), corner.distance_to(after)) * 0.5)
+		if radius < 1.0:
+			if not corner.is_equal_approx(out[-1]): out.append(corner)
+			continue
+		var enter := corner + (before - corner).normalized() * radius
+		var leave := corner + (after - corner).normalized() * radius
+		for step in 5:
+			var share := step / 4.0
+			out.append(enter.lerp(corner, share).lerp(corner.lerp(leave, share), share))
+	if not (points[-1] as Vector2).is_equal_approx(out[-1]): out.append(points[-1])
+	return out
+
+## Whether a story's card has a line to the story `id`: one of its responses goes
+## there, it goes on with it, or it plays it.
+func _leads_to(row: Dictionary, id: String) -> bool:
+	var key := _row_key(row) + _card_mark(row) + ">" + id
+	if _leads.has(key): return _leads[key]
+	var found := false
+	for option: Dictionary in StoryGraph.choices(row):
+		var route := StoryGraph.transition(option)
+		if route.editable and route.target == id: found = true
+	if not found and StoryGraph.primary_transition(row).get("target", "") == id: found = true
+	if not found:
+		for passage: Dictionary in StoryGraph.script_nodes(row):
+			if passage.kind == "play" and StoryGraph.play_target(passage) == id: found = true
+	if _leads.size() > 4000: _leads.clear()
+	_leads[key] = found
+	return found
 
 var _showing := false
 
@@ -513,27 +715,36 @@ func _node_selected(node: Node) -> void:
 ## Draws the lines between the cards again.
 func _connect_cards() -> void:
 	graph.clear_connections()
+	wires.clear()
 	if flow != null and _flow_drawn:
 		for link: Dictionary in flow.links:
 			var from: StringName = focus_card if link.from == "start" else StringName(str(link.from))
-			if link.has("to"): graph.connect_node(from, int(link.port), StringName(str(link.to)), 0)
-			elif destinations.has(link.story): graph.connect_node(from, int(link.port), destinations[link.story], 0)
+			if link.has("to"): _wire(from, int(link.port), StringName(str(link.to)), _at_dot(link))
+			elif destinations.has(link.story): _wire(from, int(link.port), destinations[link.story], _at_dot(link))
 	for from_name: StringName in graph_rows:
 		var row: Dictionary = graph_rows[from_name]
 		var options: Array = graph_options[from_name]
 		for port in options.size():
 			var route := StoryGraph.transition(options[port])
 			if route.editable and destinations.has(route.target):
-				graph.connect_node(from_name, port, destinations[route.target], 0)
+				_wire(from_name, port, destinations[route.target], true)
 		var direct := StoryGraph.primary_transition(row)
 		var has_continuation: bool = graph_continuations.get(from_name, false)
 		if has_continuation and not direct.is_empty() and destinations.has(direct.target):
-			graph.connect_node(from_name, options.size(), destinations[direct.target], 0)
+			_wire(from_name, options.size(), destinations[direct.target], true)
 		var calls: Array = graph_play_links.get(from_name, [])
 		for i in calls.size():
 			var call_target := StoryGraph.play_target(calls[i])
 			if destinations.has(call_target):
-				graph.connect_node(from_name, options.size() + (1 if has_continuation else 0) + i, destinations[call_target], 0)
+				_wire(from_name, options.size() + (1 if has_continuation else 0) + i, destinations[call_target], true)
+
+## One line on the board.
+func _wire(from: StringName, port: int, to: StringName, at_dot: bool) -> void:
+	graph.connect_node(from, port, to, 0)
+	if not _flow_drawn: return
+	var a := graph.get_node_or_null(NodePath(from)) as GraphNode
+	var b := graph.get_node_or_null(NodePath(to)) as GraphNode
+	if a != null and b != null: wires.append([a, port, b, at_dot])
 
 ## Wrapping labels first measure too tall; each card takes its real height
 ## once the board is laid out.
@@ -543,6 +754,12 @@ func _settle_cards() -> void:
 	if graph == null: return
 	for child: Node in graph.get_children():
 		if child is GraphNode and not child.is_queued_for_deletion(): (child as GraphNode).reset_size()
+	# The nodes now have the heights they are drawn with: each stands right under
+	# the one before, and what a way out leads to stands level with it.
+	await get_tree().process_frame
+	if graph == null: return
+	_laid_out = true
+	if _flow_drawn and flow != null: _place_focus()
 
 ## Brings the story in focus into view, once the board has its size.
 func _show_context() -> void:
@@ -552,15 +769,16 @@ func _show_context() -> void:
 	# The small overview helps on a large board; on a narrow one it only covers the story.
 	graph.minimap_enabled = graph_rows.size() + flow_names.size() > 8 and graph.size.x >= 640.0
 	if _flow_drawn and flow != null:
-		# As much of the flow as fits, without making its words too small to read.
-		var wide := FLOW_ORIGIN.x * 2.0 + flow.columns * StoryFlow.COLUMN + (StoryFlow.COLUMN if not flow.targets().is_empty() else 0.0)
-		graph.zoom = clampf((graph.size.x - 20.0) / wide, 0.7, 1.0)
+		# The story's own column and the one beside it fit in the board's width,
+		# without making their words too small to read.
+		var wide := FLOW_ORIGIN.x * 2.0 + mini(flow.columns, 2) * StoryFlow.COLUMN - (StoryFlow.COLUMN - StoryFlow.WIDTH)
+		graph.zoom = clampf((graph.size.x - 20.0) / wide, SMALLEST, 1.0)
 	for name: StringName in graph_rows:
 		if not context_row.is_empty() and _row_key(graph_rows[name]) == _row_key(context_row):
 			var card := graph.get_node_or_null(NodePath(name)) as GraphNode
 			if card != null:
 				card.selected = true
-				target = card.position_offset * graph.zoom - Vector2(30, 30)
+				target = card.position_offset * graph.zoom - Vector2(14, 14)
 	graph.scroll_offset = Vector2(maxf(0.0, target.x), maxf(0.0, target.y))
 
 ## Which story a row is: its content and the part of it that is the story.
@@ -610,6 +828,7 @@ func _build_summary(card: GraphNode, row: Dictionary) -> void:
 	var d: FscParser.Definition = row.def
 	card.title = Wording.title(row) + (" · " + StoryEditor.story_name(row) if row.has("script_field") else "")
 	card.tooltip_text = "Select to see its blocks in the side editor. Drag a response's dot to another story to connect them."
+	if _flow_drawn: _fit_title(card)
 	var top := HBoxContainer.new()
 	card.add_child(top)
 	var info := Label.new()
@@ -638,7 +857,7 @@ func _build_summary(card: GraphNode, row: Dictionary) -> void:
 	var excerpt := AuthoringLayout.label(first if first.length() <= 150 else first.left(148) + "…", 14, first.is_empty())
 	if first.is_empty(): excerpt.text = "Nothing written yet."
 	else: excerpt.theme_type_variation = "StoryLabel"
-	excerpt.custom_minimum_size.x = 250
+	excerpt.custom_minimum_size.x = card.custom_minimum_size.x - 34.0 if _flow_drawn else 250.0
 	excerpt.max_lines_visible = 3
 	card.add_child(excerpt)
 	var facts: Array[String] = []
@@ -653,7 +872,7 @@ func _build_summary(card: GraphNode, row: Dictionary) -> void:
 		response.tooltip_text = "A response the player can choose." + (" Offered only if " + BlockCatalog.condition_sentence(str(option.condition), workspace).to_lower() + "." if not str(option.condition).is_empty() else "")
 		response.mouse_filter = Control.MOUSE_FILTER_PASS
 		response.clip_text = true
-		response.custom_minimum_size.x = 250
+		response.custom_minimum_size.x = card.custom_minimum_size.x - 34.0 if _flow_drawn else 250.0
 		var slot := card.get_child_count()
 		card.add_child(response)
 		card.set_slot(slot, false, 0, Color.WHITE, true, 0, EditorTheme.wire("link"))
@@ -677,7 +896,9 @@ func _build_summary(card: GraphNode, row: Dictionary) -> void:
 		var slot := card.get_child_count()
 		card.add_child(play_label)
 		card.set_slot(slot, false, 0, Color.WHITE, true, 0, EditorTheme.wire("play"))
-	if row.doc.writable and d.type in ["scene", "menu"] and not row.has("script_field") and not workspace.is_used(d.id):
+	# Beside a story in focus that leads to it, its line says that something does.
+	var led_to: bool = _flow_drawn and _model != null and d.id in _model.targets()
+	if row.doc.writable and d.type in ["scene", "menu"] and not row.has("script_field") and not led_to and not workspace.is_used(d.id):
 		var hint := AuthoringLayout.label("⚠ Nothing leads here yet", 12, true)
 		card.add_child(hint)
 
@@ -1039,7 +1260,7 @@ func focus_definition(row: Dictionary) -> void:
 	focused_id = str(row.def.id) if not row.is_empty() else ""
 	show_everything = false
 	if scope_button != null:
-		scope_button.text = "Show all stories"
+		scope_button.text = "All stories"
 	if graph != null:
 		graph.scroll_offset = Vector2.ZERO
 		refresh()

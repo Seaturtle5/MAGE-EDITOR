@@ -36,7 +36,9 @@ Home offers the things an author wants to make: talk to a character, something h
 
 ### See a story as a flow
 
-The story you open is drawn from left to right: a card that says what starts it, then a node for each run of text and actions, a **Check** for each "only if" with a way out for every answer, **The player chooses** with a line for each response, fights, and where it ends. Bubbles float along the lines the way they lead. The stories around it are cards; click one to open it.
+The story you open is drawn from the top down, in the same order as its blocks beside it: a card that says what starts it, then a node for each run of text and actions, a **Check** for each "only if" with a way out for every answer, **The player chooses** with a line for each response, fights, and where it ends. What follows a part stands under it; what a check's answer or a response leads to stands to its right, level with it. The lines run straight and turn at right angles, each in a lane of its own, and bubbles float along them the way they lead.
+
+Beside the story stand only the stories with a line to it: a story it leads to is a card where the line to it leaves, and the stories that lead to it are cards on its left. Click a card to open that story.
 
 ![A conversation: the player's responses, each leading to its reply, with the stories it leads to as cards](docs/images/conversation.png)
 
@@ -129,7 +131,7 @@ Opening a story (from the library, from Home, from another story's card) draws i
 - Bubbles float along every line the way it leads. With **Reduce motion** in the settings the lines carry arrowheads instead.
 - Orange dots are ways you can lead elsewhere: drag one to another story's card (a response, the ending, a played story). Right-click a line to remove the link. Blue lines follow from the blocks themselves.
 - A very long story draws its first sixty parts and says how many blocks are further in.
-- **Show all stories** shows every story as a card, without a flow. **Tidy up** arranges the board again.
+- **All stories** shows every story as a card, without a flow. **Focus only** leaves out the cards around the story. **Tidy up** puts everything back in its place after you moved it.
 
 ## Stories as blocks
 

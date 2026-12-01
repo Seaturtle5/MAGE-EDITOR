@@ -10,10 +10,14 @@ const SPACING := 58.0
 const SPEED := 34.0
 ## Bubbles are drawn this many times a second: enough to float, light on the processor.
 const RATE := 30.0
+## Two lines nearer than this run side by side.
+const NEAR := 13.0
 
 var graph: GraphEdit
 var still := false
-## The lines as drawn last: [{points, lengths, total, colour}], kept while the board does not move.
+## The lines as drawn last: [{points, lengths, total, colour, quiet}], kept while the board does not move.
+## `quiet` holds the stretches ([from, to] along the line) where it runs beside
+## another line of the same node: there only one of them carries bubbles.
 var lines: Array[Dictionary] = []
 ## Where the nodes stand: a line runs behind them, and so do its bubbles.
 var _nodes: Array[Rect2] = []
@@ -49,25 +53,76 @@ func _board_mark() -> String:
 			count += 1
 	return "%s|%s|%s|%d|%d|%s|%s" % [graph.scroll_offset, graph.zoom, sum, count, links.size(), links.hash(), size]
 
-## Where a line runs on the board, from the dot it leaves to the dot it enters.
+## Where a line runs on the board, from the node it leaves to the node it enters.
 func _measure() -> void:
 	lines.clear()
 	_nodes.clear()
 	for child: Node in graph.get_children():
-		if child is GraphNode: _nodes.append(Rect2((child as GraphNode).position, (child as GraphNode).size * graph.zoom).grow(-5.0))
+		if child is GraphNode and (child as GraphNode).visible: _nodes.append(Rect2((child as GraphNode).position, (child as GraphNode).size * graph.zoom).grow(-5.0))
 	var view := Rect2(Vector2.ZERO, size).grow(40.0)
 	for link: Dictionary in graph.get_connection_list():
 		var from := graph.get_node_or_null(NodePath(link.from_node)) as GraphNode
 		var to := graph.get_node_or_null(NodePath(link.to_node)) as GraphNode
 		if from == null or to == null or int(link.from_port) >= from.get_output_port_count() or int(link.to_port) >= to.get_input_port_count(): continue
-		var start := from.position + from.get_output_port_position(link.from_port) * graph.zoom
-		var end := to.position + to.get_input_port_position(link.to_port) * graph.zoom
-		if not view.intersects(Rect2(start, Vector2.ZERO).expand(end)): continue
+		# The board is asked for the line as it draws it: in its own measure times
+		# its zoom, which is then moved to where the board is scrolled to.
+		var start := (from.position_offset + from.get_output_port_position(link.from_port)) * graph.zoom
+		var end := (to.position_offset + to.get_input_port_position(link.to_port)) * graph.zoom
 		var points := graph.get_connection_line(start, end)
 		if points.size() < 2: continue
+		var reach := Rect2(points[0] - graph.scroll_offset, Vector2.ZERO)
+		for index in points.size():
+			points[index] -= graph.scroll_offset
+			reach = reach.expand(points[index])
+		if not view.intersects(reach.grow(1.0)): continue
 		var lengths := PackedFloat32Array([0.0])
 		for index in range(1, points.size()): lengths.append(lengths[index - 1] + points[index - 1].distance_to(points[index]))
-		lines.append({"points": points, "lengths": lengths, "total": lengths[-1], "colour": from.get_output_port_color(link.from_port)})
+		lines.append({"points": points, "lengths": lengths, "total": lengths[-1], "colour": from.get_output_port_color(link.from_port), "quiet": [], "from": link.from_node, "to": link.to_node})
+	_hush()
+
+## Lines that leave one node, or enter one, often run side by side for a while.
+## Bubbles on each would run together into a bar: the later line is quiet there.
+func _hush() -> void:
+	var groups: Dictionary = {}
+	for index in lines.size():
+		for key: String in ["<" + str(lines[index].from), ">" + str(lines[index].to)]:
+			if not groups.has(key): groups[key] = []
+			groups[key].append(index)
+	var stretches: Dictionary = {}
+	for key: String in groups:
+		var members: Array = groups[key]
+		if members.size() < 2: continue
+		for index: int in members:
+			if not stretches.has(index): stretches[index] = _stretches(lines[index])
+		for later in range(1, members.size()):
+			for earlier in later:
+				for mine: Dictionary in stretches[members[later]]:
+					for other: Dictionary in stretches[members[earlier]]:
+						if mine.upright != other.upright or absf(float(mine.at) - float(other.at)) > NEAR: continue
+						var low := maxf(float(mine.low), float(other.low))
+						var high := minf(float(mine.high), float(other.high))
+						if high - low < 6.0: continue
+						# Counted along this line, whichever way it runs there.
+						var first: float = float(mine.start) + (low - float(mine.low) if mine.forward else float(mine.high) - high)
+						(lines[members[later]].quiet as Array).append([first - 4.0, first + (high - low) + 4.0])
+
+## The straight stretches of a line that run upright or level: {upright, at, low, high, start, forward}.
+func _stretches(line: Dictionary) -> Array:
+	var out: Array = []
+	var points: PackedVector2Array = line.points
+	var lengths: PackedFloat32Array = line.lengths
+	for index in range(1, points.size()):
+		var a := points[index - 1]
+		var b := points[index]
+		if a.distance_to(b) < 12.0: continue
+		if absf(a.x - b.x) < 0.5: out.append({"upright": true, "at": a.x, "low": minf(a.y, b.y), "high": maxf(a.y, b.y), "start": lengths[index - 1], "forward": b.y > a.y})
+		elif absf(a.y - b.y) < 0.5: out.append({"upright": false, "at": a.y, "low": minf(a.x, b.x), "high": maxf(a.x, b.x), "start": lengths[index - 1], "forward": b.x > a.x})
+	return out
+
+func _quiet(line: Dictionary, distance: float) -> bool:
+	for stretch: Array in line.quiet:
+		if distance >= float(stretch[0]) and distance <= float(stretch[1]): return true
+	return false
 
 ## The point a distance along a line, and the direction the line runs in there.
 static func along(line: Dictionary, distance: float) -> Array:
@@ -102,6 +157,7 @@ func _draw() -> void:
 			# Arrowheads that stay where they are: one in the middle of a short line, more on a long one.
 			var heads := maxi(1, int(total / (spacing * 2.2)))
 			for index in heads:
+				if _quiet(line, total * (index + 0.5) / heads): continue
 				var spot := along(line, total * (index + 0.5) / heads)
 				if _covered(spot[0]): continue
 				var tip: Vector2 = spot[0] + spot[1] * radius * 1.5
@@ -115,7 +171,7 @@ func _draw() -> void:
 			# A bubble grows out of the dot it leaves and shrinks into the one it enters.
 			var edge := minf(distance, total - distance)
 			var size_now := radius * clampf(edge / 14.0, 0.0, 1.0)
-			if size_now > 0.8:
+			if size_now > 0.8 and not _quiet(line, distance):
 				var spot := along(line, distance)
 				if not _covered(spot[0]):
 					draw_circle(spot[0], size_now + 1.5, ring)
