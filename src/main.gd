@@ -430,6 +430,7 @@ func _build_ui() -> void:
 	home.check_requested.connect(_validate)
 	home.create_requested.connect(_show_new)
 	home.problem_requested.connect(_open_problem)
+	home.step_requested.connect(_home_step)
 	# How the chosen content is connected (page 7).
 	connections = ConnectionsView.new()
 	connections.name = "Connections"
@@ -1021,6 +1022,16 @@ func _show_error(text: String) -> void:
 		return
 	message.dialog_text = text
 	message.popup_centered()
+
+## A card of Home's "Try it and hand it out".
+func _home_step(step: String) -> void:
+	match step:
+		"play":
+			_fill_play_menu()
+			play_menu.show_popup()
+		"pictures": _choose_image()
+		"missing": _on_pack_menu(12)
+		"build": _build_game()
 
 ## Goes on with `next` once nothing unsaved would be lost by it: at once when
 ## all is saved; else after asking whether to save the changes, drop them, or

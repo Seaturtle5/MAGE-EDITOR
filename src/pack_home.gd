@@ -7,6 +7,8 @@ signal open_requested(row: Dictionary)
 signal check_requested
 signal create_requested
 signal problem_requested(diagnostic: Dictionary)
+## One of the cards of "Try it and hand it out" was chosen: "play", "pictures", "missing" or "build".
+signal step_requested(step: String)
 var body: VBoxContainer
 
 func _ready() -> void:
@@ -142,4 +144,13 @@ func refresh(workspace: PackWorkspace) -> void:
 	check.text = ("✓ No problems found" if errors.is_empty() else "⚠ %d problem%s" % [errors.size(), "" if errors.size() == 1 else "s"]) + "   ·   Check again" + ("   ·   %d unsaved file%s" % [unsaved, "" if unsaved == 1 else "s"] if unsaved > 0 else "")
 	check.pressed.connect(func() -> void: check_requested.emit())
 	body.add_child(check)
+	# The way from a pack to a game in players' hands, in the order it is walked.
+	_section("Try it and hand it out", "What is in the Pack menu and the top bar, in the order you need it.")
+	var steps := GridContainer.new()
+	steps.add_theme_constant_override("h_separation", 8)
+	steps.add_theme_constant_override("v_separation", 8)
+	body.add_child(steps)
+	for step: Array in [["▶", "Play it", "Start the real game on your pack as it is now, with its own saves.", "play", "good"], ["🖼", "Bring in pictures", "One or many at once; a picture named like a piece of content is given to it.", "pictures", "accent"],
+			["🔍", "What has no picture yet?", "The characters, creatures, places and items that still show none.", "missing", "muted"], ["📦", "Build the game", "The finished game for Windows, Linux, macOS, Android and the web, to hand out.", "build", "accent"]]:
+		steps.add_child(_card(step[0], step[1], step[2], EditorTheme.color(step[4]), func() -> void: step_requested.emit(str(step[3]))))
 	_fit()
