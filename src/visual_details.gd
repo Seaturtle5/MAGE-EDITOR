@@ -613,24 +613,28 @@ func _build_summary() -> void:
 		var repeat: String = row.doc.field_value(row.def, "repeat")
 		sheet.add_child(AuthoringLayout.label("Repeat: " + {"": "Once", "once": "Once", "always": "Whenever eligible", "until resolved": "Until resolved"}.get(repeat, repeat), 14))
 	else:
-		for key: String in ["lives at", "zone", "region", "category"]:
-			var value: String = row.doc.field_value(row.def, key)
-			if not value.is_empty(): sheet.add_child(AuthoringLayout.label(key.capitalize() + ": " + value.capitalize(), 14))
+		# Where it belongs, by the names the player sees.
+		for part: Array in [["lives at", "Lives at", "location"], ["zone", "Area", "zone"], ["region", "Region", "region"], ["category", "Kind", ""]]:
+			var value: String = row.doc.field_value(row.def, part[0])
+			if value.is_empty() or value == "none": continue
+			sheet.add_child(AuthoringLayout.label("%s: %s" % [part[1], EventTriggers.title_for(workspace, part[2], value) if not str(part[2]).is_empty() else value.capitalize()], 14))
+	# Only what there is: a line that says "none" tells an author nothing.
 	if row.def.type == "item":
-		sheet.add_child(AuthoringLayout.label("Used up after use" if row.doc.field_value(row.def, "consumed") != "no" else "Reusable", 15))
+		sheet.add_child(AuthoringLayout.label("Used up after use" if row.doc.field_value(row.def, "consumed") != "no" else "Can be used again and again", 15))
 		var form: String = row.doc.field_value(row.def, "infectious")
-		sheet.add_child(AuthoringLayout.label("Food mutation: " + ("None" if form.is_empty() else EventTriggers.title_for(workspace, "form", form)), 14, true))
+		if not form.is_empty(): sheet.add_child(AuthoringLayout.label("Changes the body towards " + EventTriggers.title_for(workspace, "form", form), 14, true))
 		var actions := 0
 		for node: Dictionary in StoryGraph.script_nodes(_item_script()):
 			if node.kind == "effect": actions += 1
-		sheet.add_child(AuthoringLayout.label("%d direct use reactions" % actions, 14, true))
+		if actions > 0: sheet.add_child(AuthoringLayout.label("%d reaction%s when it is used" % [actions, "" if actions == 1 else "s"], 14, true))
 	if row.def.type == "condition":
 		sheet.add_child(AuthoringLayout.label("Apply from a story or item. Set duration there.", 14))
 	if row.def.type != "condition":
 		var count := StoryGraph.choices(row).size()
-		sheet.add_child(AuthoringLayout.label("%d player responses" % count, 14, true))
-	sheet.add_child(AuthoringLayout.label("Unsaved changes" if row.doc.dirty() else "Saved", 13, true))
-	sheet.add_child(AuthoringLayout.label("Use Save all to keep your changes.", 13, true))
+		if count > 0: sheet.add_child(AuthoringLayout.label("%d response%s the player can choose" % [count, "" if count == 1 else "s"], 14, true))
+	var used := workspace.uses(row.def.id).size()
+	sheet.add_child(AuthoringLayout.label("Used in %d place%s in your pack" % [used, "" if used == 1 else "s"] if used > 0 else "Not used anywhere in your pack yet", 14, true))
+	if row.doc.dirty(): sheet.add_child(AuthoringLayout.label("● Not saved yet: Save, at the top, keeps your changes.", 13, true))
 
 func _add_story_cards(schema: Dictionary) -> void:
 	if row.def.type in ["scene", "text", "menu"]:

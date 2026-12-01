@@ -1,5 +1,5 @@
 // title: A lasting effect in fights
-// about: Something that lasts a few rounds of a fight: a burn that hurts every round, a stun that costs turns, a boost that fades.
+// about: Lasts a few rounds of a fight: a burn that hurts each round, a stun.
 // kind: condition
 // order: 9
 // next: Next: start it from a fight ability (the task “A fight ability”), or in a fight story with + Action, “Put … on the enemy for … rounds”.

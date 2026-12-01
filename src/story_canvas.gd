@@ -160,6 +160,7 @@ func _ready() -> void:
 	graph.minimap_size = Vector2(170, 110)
 	graph.right_disconnects = true
 	graph.line_maker = line_between
+	graph.visibility_changed.connect(_looked_at)
 	graph.connection_request.connect(_connect_response)
 	graph.disconnection_request.connect(_disconnect_response)
 	graph.node_selected.connect(_node_selected)
@@ -585,6 +586,7 @@ func _place_focus() -> void:
 		if card == null: continue
 		_put(card, before)
 		before.y += _height(card) + StoryFlow.GAP
+	if bubbles != null: bubbles.hurry()
 
 ## Moves a card only when it stands elsewhere: the board draws a moved card's
 ## lines again at once, which it cannot do for a node it has not laid out yet.
@@ -751,20 +753,28 @@ func _wire(from: StringName, port: int, to: StringName, at_dot: bool) -> void:
 func _settle_cards() -> void:
 	if not is_inside_tree(): return
 	await get_tree().process_frame
-	if graph == null: return
+	# A board that is not in view lays nothing out: it is settled when it is looked at (see `_looked_at`).
+	if graph == null or not graph.is_visible_in_tree(): return
 	for child: Node in graph.get_children():
 		if child is GraphNode and not child.is_queued_for_deletion(): (child as GraphNode).reset_size()
 	# The nodes now have the heights they are drawn with: each stands right under
 	# the one before, and what a way out leads to stands level with it.
 	await get_tree().process_frame
-	if graph == null: return
+	if graph == null or not graph.is_visible_in_tree(): return
 	_laid_out = true
 	if _flow_drawn and flow != null: _place_focus()
+
+## The board comes into view: what was drawn while it was out of view is settled now.
+func _looked_at() -> void:
+	if graph == null or not graph.is_visible_in_tree() or _laid_out: return
+	_settle_cards()
+	_show_context()
 
 ## Brings the story in focus into view, once the board has its size.
 func _show_context() -> void:
 	if not is_inside_tree(): return
 	await get_tree().process_frame
+	if graph == null or not graph.is_visible_in_tree(): return
 	var target := Vector2.ZERO
 	# The small overview helps on a large board; on a narrow one it only covers the story.
 	graph.minimap_enabled = graph_rows.size() + flow_names.size() > 8 and graph.size.x >= 640.0
@@ -780,6 +790,7 @@ func _show_context() -> void:
 				card.selected = true
 				target = card.position_offset * graph.zoom - Vector2(14, 14)
 	graph.scroll_offset = Vector2(maxf(0.0, target.x), maxf(0.0, target.y))
+	if bubbles != null: bubbles.hurry()
 
 ## Which story a row is: its content and the part of it that is the story.
 func _story_key(row: Dictionary) -> String:

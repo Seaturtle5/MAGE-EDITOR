@@ -139,7 +139,7 @@ Each block in the side editor is a sentence. The highlighted parts are chips: ch
 
 | To | Do |
 |---|---|
-| Add | **+ Text**, **+ Action** or **+ More** at the place you want it. Action opens "What should happen?": search with everyday words, fill in the sentence, **Add** or **Add & next**. You can also type a line you know. |
+| Add | **+ Text**, **+ Action** or **+ More** (at the story's own level it is named for what it holds: **+ Condition, response, fight…**) at the place you want it. Action opens "What should happen?": search with everyday words, fill in the sentence, **Add** or **Add & next**. You can also type a line you know. |
 | Write | Double-click a text block, or choose **+ Text**, to open the writing window. Its toolbar has undo, **B**old and *I*talic, **Insert** (a name, he or she, a counter's number, a text kept for reuse), **Body** (words about the player's body), **Vary** (several versions, and how the game goes through them), **Only if…** and **Style** (a roll, a warning). Select words first to change those words. Long text fields on the Details page open the same window from **⤢ Write in a large window**. |
 | Make it conditional | **⋯ → Only if…** puts the block (or all selected blocks) inside a condition. Add **Otherwise, if…** and **Otherwise** from the condition's own menu. |
 | Move | Drag the handle; hold Ctrl to copy. Or use **⋯ → Move up / Move down**, or cut and paste. Shift-click and Ctrl-click select several blocks. |
@@ -159,7 +159,9 @@ A place stands where the game's own layout puts it: north is up, places joined b
 | To | Do |
 |---|---|
 | See another part of the world | Choose it in the list beside **MAP**: the game shows one region at a time, or the places of an area that belong to no region. |
-| See what happens at a place | Click it: its events, people and items, its ways out, its area and region are listed on the right. Double-click opens its details. |
+| See what happens at a place | Click it. On the right, in this order: its ways out, what happens there (one line for each event: when, how often and what holds it back), who and what is there, and last its area, region and position. Double-click opens its details. |
+| Add a door to a way | **+ Door on a way…** under the ways out: it asks which way when several have none, and adds the door on both sides. |
+| Make something happen at a place | **+ Something happens here** under the place's events. |
 | Connect two places | Drag from one to the other. The direction offered is the one the second place lies in; choose a door if the way goes through one. Hold Shift for a way that only leads one way. |
 | Remove a way | Right-click its path, or use the ✕ beside it in the place's list of ways out. |
 | Put a place somewhere of your own choosing | Hold Ctrl and drag it. The game then keeps it there, and the places joined to it by compass ways follow. **Let the game place it** on the right gives the position back. |

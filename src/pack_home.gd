@@ -89,7 +89,7 @@ func refresh(workspace: PackWorkspace) -> void:
 	var facts: Array[String] = []
 	for kind: String in kinds: facts.append("%s %d %s" % [Wording.icon(kind), counts[kind], Wording.plural(kind).to_lower() if counts[kind] != 1 else Wording.name(kind)])
 	_section("What would you like to make?")
-	body.add_child(AuthoringLayout.label("Your pack so far:  " + "   ".join(facts) if not facts.is_empty() else "Your pack is empty. Choose a task below: each asks a few questions and builds the pieces for you.", 13, true))
+	body.add_child(AuthoringLayout.label("A task asks a few questions and builds the pieces, connected. One Undo takes it all back.", 13, true))
 	var tasks := GridContainer.new()
 	tasks.add_theme_constant_override("h_separation", 8)
 	tasks.add_theme_constant_override("v_separation", 8)
@@ -109,7 +109,7 @@ func refresh(workspace: PackWorkspace) -> void:
 		body.add_child(special)
 		for template: Dictionary in game:
 			special.add_child(_card(Wording.icon(template.kind), template.title, template.about, EditorTheme.category_color(template.kind), func() -> void: task_requested.emit(template)))
-	_section("Continue writing")
+	_section("Continue writing", "What is not saved yet comes first; each says what it still needs.")
 	var recent: Array = workspace.rows.filter(func(row: Dictionary) -> bool: return row.doc.writable and row.def.type not in ["pack", "image", "values"])
 	recent.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.doc.dirty() != b.doc.dirty(): return a.doc.dirty()
@@ -125,7 +125,12 @@ func refresh(workspace: PackWorkspace) -> void:
 		button.clip_text = true
 		button.pressed.connect(func() -> void: open_requested.emit(row))
 		body.add_child(button)
-	if recent.size() > 8: body.add_child(AuthoringLayout.label("… and %d more in the library on the left." % (recent.size() - 8), 13, true))
+	# What the pack holds, kind by kind, is said once and last: the library on the left shows it all the time.
+	if not facts.is_empty():
+		var rest := AuthoringLayout.label(("… and %d more in the library on the left. " % (recent.size() - 8) if recent.size() > 8 else "") + "Ctrl+K finds anything by name.", 13, true)
+		rest.tooltip_text = "Your pack so far: " + ", ".join(facts)
+		rest.mouse_filter = Control.MOUSE_FILTER_PASS
+		body.add_child(rest)
 	var errors: Array = workspace.diagnostics.filter(func(item: Dictionary) -> bool: return item.severity == "error")
 	_section("Check your work", "The game engine checks the pack, unsaved changes included.")
 	for index in mini(errors.size(), 5):

@@ -42,6 +42,10 @@ func _process(delta: float) -> void:
 		queue_redraw()
 	elif not still and not lines.is_empty(): queue_redraw()
 
+## The board has just moved its nodes: the lines are measured again at the next frame, not a moment later.
+func hurry() -> void:
+	_since = 1.0
+
 ## What the lines depend on, as text: they are measured again only when it changes.
 func _board_mark() -> String:
 	var links := graph.get_connection_list()

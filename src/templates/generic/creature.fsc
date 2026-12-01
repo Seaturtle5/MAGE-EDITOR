@@ -1,5 +1,5 @@
 // title: A creature to fight
-// about: Met while exploring an area: how it appears, how it strikes, and what happens when it is beaten or wins.
+// about: How it appears, how it strikes, what happens on a win or a loss.
 // kind: creature
 // order: 3
 // step: The creature

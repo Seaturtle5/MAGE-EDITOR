@@ -694,7 +694,8 @@ func _add_row(host: VBoxContainer, parent: Dictionary, in_fight: bool) -> void:
 	var action := _add_button("+ Action", "Add something that happens: give an item, change a counter, move the player… Library entries can be dropped here.")
 	action.pressed.connect(func() -> void: _choose_action(spot.call(), in_fight))
 	bar.add_child(action)
-	var more := _add_button("+ More ▾", "Conditions, responses, links to other stories, pictures, pauses and fights.")
+	# At the story's own level the button says what it holds; inside a block it stays short.
+	var more := _add_button("+ Condition, response, fight… ▾" if parent.is_empty() else "+ More ▾", "Conditions, responses, links to other stories, pictures, pauses and fights.")
 	more.pressed.connect(func() -> void: _open_add_menu(more, spot.call(), in_fight))
 	bar.add_child(more)
 	bar.set_meta("spot", spot)

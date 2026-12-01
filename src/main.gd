@@ -2180,7 +2180,9 @@ func _refresh_content_tools() -> void:
 		button.disabled = not enabled
 		content_tools.add_child(button)
 	if row.def.type == "quest": add.call("🏁 What moves it?", "See which stories set each stage of this quest, and add more.", func() -> void: actions.quest_flow(row), row.doc.writable)
-	if tabs.current_tab != 7: add.call("🔗 %d" % used, "Used in %d place%s in your pack. Opens Connections: what leads to it and what it uses, in every pack." % [used, "" if used == 1 else "s"], func() -> void: _show_connections(row))
+	# With the page's whole width the buttons say what they do; beside the story board they are their signs.
+	var wide: bool = tabs.current_tab != 3
+	if tabs.current_tab != 7: add.call(("🔗 Used in %d place%s" % [used, "" if used == 1 else "s"]) if wide else "🔗 %d" % used, "Used in %d place%s in your pack. Opens Connections: what leads to it and what it uses, in every pack." % [used, "" if used == 1 else "s"], func() -> void: _show_connections(row))
 	if not row.doc.writable and row.def.mode != "extend" and ContentDB.SCHEMA.get(row.def.type, {}).has("image") and row.def.type != "image":
 		# Another pack's content can be given a picture of yours: your pack then adds it to that content.
 		var picture := PickerButton.new()
@@ -2205,9 +2207,9 @@ func _refresh_content_tools() -> void:
 				_refresh_all()
 				_set_status("“%s” now shows your picture." % Wording.title(row), true))
 		content_tools.add_child(picture)
-	add.call("✎", "Rename everywhere it is used.", func() -> void: actions.rename(row), row.doc.writable)
-	add.call("⧉", "Duplicate" if row.doc.writable else "Copy into my pack", func() -> void: actions.make_copy(row))
-	add.call("🗑", "Delete, after showing what uses it.", func() -> void: actions.delete(row), row.doc.writable)
+	add.call("✎ Rename" if wide else "✎", "Rename everywhere it is used.", func() -> void: actions.rename(row), row.doc.writable)
+	add.call(("⧉ Duplicate" if row.doc.writable else "⧉ Copy into my pack") if wide else "⧉", "Duplicate" if row.doc.writable else "Copy into my pack", func() -> void: actions.make_copy(row))
+	add.call("🗑 Delete" if wide else "🗑", "Delete, after showing what uses it.", func() -> void: actions.delete(row), row.doc.writable)
 
 ## Gives another pack's content a picture of the working pack: an addition
 ## to that content in the working pack, which then needs the other pack.
