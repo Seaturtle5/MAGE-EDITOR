@@ -469,6 +469,7 @@ func _panel(entry: Dictionary, host: VBoxContainer, container: bool) -> VBoxCont
 	panel.set_meta("source_line", entry.line)
 	panel.accepts = func(data: Dictionary) -> bool:
 		if not row.doc.writable: return false
+		if DragPayload.is_part(data): return true
 		if data.get("mage_kind") == "block": return data.get("path") == row.doc.path and data.get("snapshot") == snapshot and data.get("key") != entry.key
 		return not DragPayload.resolve(workspace, data).is_empty()
 	panel.dropped.connect(func(data: Dictionary, upper: bool) -> void:
@@ -827,6 +828,7 @@ func _add_row(host: VBoxContainer, parent: Dictionary, in_fight: bool, where: Ca
 	var bar := AddHere.new()
 	bar.add_theme_constant_override("separation", 4)
 	bar.accepts = func(data: Dictionary) -> bool:
+		if DragPayload.is_part(data): return true
 		if data.get("mage_kind") == "block": return data.get("path") == row.doc.path and data.get("snapshot") == snapshot
 		return not DragPayload.resolve(workspace, data).is_empty()
 	bar.dropped.connect(func(data: Dictionary) -> void: _dropped(data, spot.call()))
@@ -936,6 +938,10 @@ func _wrap(targets: Array[Dictionary]) -> void:
 			return issue if not issue.is_empty() else workspace.require_condition(Condition.compile(condition))))
 
 func _dropped(data: Dictionary, spot: Dictionary) -> void:
+	if DragPayload.is_part(data):
+		if not row.doc.writable: problem.emit("This story belongs to another pack: it can be read here, not changed.")
+		else: _add_kind(str(data.get("part", "")), spot, _fight_at(spot), str(data.get("action", "")))
+		return
 	if data.get("mage_kind") == "block":
 		var moving: Array[Dictionary] = []
 		for key: String in (selection if data.key in selection else [data.key]):
@@ -1067,12 +1073,7 @@ func act_on(keys: Array, what: String) -> void:
 
 ## A library entry or blocks dropped on a part of the board: they land after the part's last block.
 func drop_after(keys: Array, data: Dictionary) -> void:
-	var last: Dictionary = {}
-	for key: String in keys:
-		var entry := _entry(key)
-		if not entry.is_empty() and (last.is_empty() or int(entry.end_line) > int(last.end_line)): last = entry
-	if last.is_empty(): return
-	_dropped(data, StoryBlocks.after_spot(_unit(last)))
+	drop_on({"after": keys}, data)
 
 ## The menu of a block, under `anchor` or, without one, at the pointer.
 func _open_menu(entry: Dictionary, anchor: Control) -> void:
@@ -1109,6 +1110,7 @@ func _open_menu(entry: Dictionary, anchor: Control) -> void:
 	if whole and node.kind != "outcome":
 		menu.add_separator()
 		add.call("Add above…", func() -> void: _open_add_menu(anchor, StoryBlocks.before_spot(unit), in_fight), movable)
+		add.call("Add below…", func() -> void: _open_add_menu(anchor, StoryBlocks.after_spot(unit), in_fight), movable and unit.node.kind != "goto")
 		add.call("Duplicate", func() -> void: _perform("Duplicate blocks", func() -> String:
 			var group := _targets(entry)
 			var last: Dictionary = group[0]
@@ -1149,46 +1151,143 @@ func _inside_fight(entry: Dictionary) -> bool:
 
 func _open_add_menu(anchor: Control, spot: Dictionary, in_fight: bool) -> void:
 	var menu := PopupMenu.new()
-	var actions: Array[Callable] = []
-	var add := func(label: String, action: Callable) -> void:
-		menu.add_item(label, actions.size())
-		actions.append(action)
-	add.call("💬  Text: speech or narration", func() -> void: _write({}, spot))
-	add.call("⚡  Action: something happens…", func() -> void: _choose_action(spot, in_fight))
-	add.call("◇  Only if…: a condition with blocks inside", func() -> void:
-		_ask_condition("", "Only if…", func(condition: String) -> void:
-			_perform("Add “Only if”", func() -> String:
-				var issue := StoryBlocks.insert(row, spot, "if " + condition + ":", snapshot)
-				return issue if not issue.is_empty() else workspace.require_condition(Condition.compile(condition)))))
-	add.call("›  Response: something the player can choose", func() -> void:
-		if row.def.type == "menu" and not row.has("script_field") and not spot.has("line"): _perform("Add a response", func() -> String: return StoryGraph.add_choice(row))
-		else: _insert(spot, "* New response", "Add a response"))
+	var kinds: Array[String] = []
+	for kind: String in ["text", "action", "check", "response", "", "goto", "play", "picture", "pause", "fight"]:
+		if kind.is_empty(): menu.add_separator()
+		else:
+			menu.add_item(str(ADD_LABELS[kind]), kinds.size())
+			kinds.append(kind)
 	menu.add_separator()
-	add.call("➜  Continue with another story…", func() -> void: _pick_story(anchor, true, func(target: String) -> void: _insert(spot, "-> " + target, "Add a link to a story")))
-	add.call("▶  Play a story, then come back…", func() -> void: _pick_story(anchor, false, func(target: String) -> void: _insert(spot, "play " + target, "Play a story")))
-	add.call("🖼  Show a picture…", func() -> void:
-		var picture := SlotControl.make(workspace, {"name": "image", "kind": "image", "default": "", "hidden": false, "optional": false}, "")
-		picture.hide()
-		add_child(picture)
-		picture.edited.connect(func() -> void:
-			_insert(spot, "show " + picture.value(), "Show a picture")
-			picture.queue_free())
-		picture.picker.open(_pointer()))
-	add.call("⏸  Pause until the player continues", func() -> void: _insert(spot, "---", "Add a pause"))
-	add.call("⚔  Fight a creature…", func() -> void:
-		var creature := SlotControl.make(workspace, {"name": "creature", "kind": "creature", "default": "", "hidden": false, "optional": false}, "")
-		creature.hide()
-		add_child(creature)
-		creature.edited.connect(func() -> void:
-			_insert(spot, "fight " + creature.value() + ":\n    won:\n    lost:", "Add a fight")
-			creature.queue_free())
-		creature.picker.open(_pointer()))
-	menu.add_separator()
-	add.call("Paste", func() -> void: _paste(spot))
-	menu.id_pressed.connect(func(id: int) -> void: actions[id].call())
+	menu.add_item("Paste", kinds.size())
+	menu.id_pressed.connect(func(id: int) -> void:
+		if id == kinds.size(): _paste(spot)
+		else: _add_kind(kinds[id], spot, in_fight))
 	menu.popup_hide.connect(menu.queue_free)
 	add_child(menu)
 	menu.popup(Rect2i(Vector2i(anchor.get_screen_position()) + Vector2i(0, int(anchor.size.y)) if anchor != null else Vector2i(DisplayServer.mouse_get_position()), Vector2i.ZERO))
+
+const ADD_LABELS := {
+	"text": "💬  Text: speech or narration", "action": "⚡  Action: something happens…", "check": "◇  Only if…: a condition with blocks inside",
+	"response": "›  Response: something the player can choose", "goto": "➜  Continue with another story…", "play": "▶  Play a story, then come back…",
+	"picture": "🖼  Show a picture…", "pause": "⏸  Pause until the player continues", "fight": "⚔  Fight a creature…",
+}
+
+## Adds a part of one kind at a spot, asking for what it needs first. `action`
+## names an action of the catalog to start its form with.
+func _add_kind(kind: String, spot: Dictionary, in_fight: bool, action: String = "") -> void:
+	match kind:
+		"text": _write({}, spot)
+		"action":
+			var candidate := BlockCatalog.by_id(action) if not action.is_empty() else {}
+			if candidate.is_empty(): _choose_action(spot, in_fight)
+			else:
+				_choose_action(spot, in_fight, [{"entry": candidate, "slots": {}}])
+				chooser._show_form(candidate, {}, false)
+		"check":
+			_ask_condition("", "Only if…", func(condition: String) -> void:
+				_perform("Add “Only if”", func() -> String:
+					var issue := StoryBlocks.insert(row, spot, "if " + condition + ":", snapshot)
+					return issue if not issue.is_empty() else workspace.require_condition(Condition.compile(condition))))
+		"response":
+			if row.def.type == "menu" and not row.has("script_field") and not spot.has("line"): _perform("Add a response", func() -> String: return StoryGraph.add_choice(row))
+			else: _insert(spot, "* New response", "Add a response")
+		"goto": _pick_story(null, true, func(target: String) -> void: _insert(spot, "-> " + target, "Add a link to a story"))
+		"play": _pick_story(null, false, func(target: String) -> void: _insert(spot, "play " + target, "Play a story"))
+		"picture":
+			var picture := SlotControl.make(workspace, {"name": "image", "kind": "image", "default": "", "hidden": false, "optional": false}, "")
+			picture.hide()
+			add_child(picture)
+			picture.edited.connect(func() -> void:
+				_insert(spot, "show " + picture.value(), "Show a picture")
+				picture.queue_free())
+			picture.picker.open(_pointer())
+		"pause": _insert(spot, "---", "Add a pause")
+		"fight":
+			var creature := SlotControl.make(workspace, {"name": "creature", "kind": "creature", "default": "", "hidden": false, "optional": false}, "")
+			creature.hide()
+			add_child(creature)
+			creature.edited.connect(func() -> void:
+				_insert(spot, "fight " + creature.value() + ":\n    won:\n    lost:", "Add a fight")
+				creature.queue_free())
+			creature.picker.open(_pointer())
+
+## Whether a spot is inside a fight: other actions are offered there.
+func _fight_at(spot: Dictionary) -> bool:
+	if "fight" in StoryBlocks.contexts(row): return true
+	if not spot.has("line"): return false
+	for entry: Dictionary in entries:
+		if entry.node.kind in ["fight", "outcome"] and int(entry.line) < int(spot.line) and int(spot.line) <= int(entry.end_line) and str(spot.get("indent", "")).length() > str(entry.indent).length(): return true
+	return false
+
+## The spot a place on the board stands for (see `StoryCanvas.place_at`), or {} when it is gone.
+func _spot_of(where: Dictionary) -> Dictionary:
+	if where.has("end"): return StoryBlocks.end_spot(row, entries, {})
+	if where.has("start"):
+		var top := StoryBlocks.children(entries, "")
+		return StoryBlocks.before_spot(_unit(top[0])) if not top.is_empty() and not top[0].node.has("inline_field") else StoryBlocks.end_spot(row, entries, {})
+	for name: String in ["inside", "into"]:
+		if not where.has(name): continue
+		var holder := _entry(str(where[name]))
+		if holder.is_empty(): return {}
+		var kids := StoryBlocks.children(entries, str(holder.key))
+		return StoryBlocks.before_spot(_unit(kids[0])) if name == "into" and not kids.is_empty() else StoryBlocks.end_spot(row, entries, holder)
+	var found: Dictionary = {}
+	var before: bool = where.has("before")
+	for key: String in where.get("before", where.get("after", [])):
+		var entry := _entry(key)
+		if entry.is_empty(): continue
+		if found.is_empty() or (before and int(entry.line) < int(found.line)) or (not before and int(entry.end_line) > int(found.end_line)): found = entry
+	if found.is_empty(): return {}
+	if before: return StoryBlocks.before_spot(_unit(found))
+	# What closes a story (its responses, the story it goes on with) stays last: after it means before it.
+	var siblings := StoryBlocks.children(entries, str(_unit(found).parent))
+	if not siblings.is_empty() and is_same(siblings[-1], _unit(found)) and found.node.kind in ["choices", "goto"]: return StoryBlocks.end_spot(row, entries, _entry(str(found.parent)))
+	# After a response means inside it: blocks do not stand between responses.
+	if found.node.kind == "response": return StoryBlocks.end_spot(row, entries, found)
+	return StoryBlocks.after_spot(_unit(found))
+
+## Something dropped on a place of the board: a library entry, blocks, or a part from the list of parts.
+func drop_on(where: Dictionary, data: Dictionary) -> void:
+	var spot := _spot_of(where)
+	if spot.is_empty(): return
+	_dropped(data, spot)
+
+## A part of the board was dragged onto a line: its blocks are moved to that place.
+func move_to(keys: Array, where: Dictionary) -> void:
+	if row.is_empty() or not row.doc.writable:
+		problem.emit("This story belongs to another pack: it can be read here, not changed.")
+		return
+	var moving: Array[Dictionary] = []
+	for key: String in keys:
+		var entry := _entry(key)
+		if not entry.is_empty(): moving.append(_unit(entry))
+	var spot := _spot_of(where)
+	if moving.is_empty() or not spot.has("line"):
+		problem.emit("This part cannot be moved there.")
+		return
+	_perform("Move a part", func() -> String: return StoryBlocks.move_many(row, moving, int(spot.line), str(spot.indent), snapshot))
+
+## A way out of a part was dragged onto the empty board: what should happen there is asked.
+func ask_at(where: Dictionary) -> void:
+	if row.is_empty() or not row.doc.writable:
+		problem.emit("This story belongs to another pack: it can be read here, not changed.")
+		return
+	var spot := _spot_of(where)
+	if not spot.is_empty(): _open_add_menu(null, spot, _fight_at(spot))
+
+## A part chosen in the list of parts (a click, not a drag): it is added after
+## the chosen blocks, after the part listed, or at the story's end.
+func add_part(part: Dictionary) -> void:
+	if row.is_empty() or not row.doc.writable:
+		problem.emit("Open a story of your own pack to add to it." if row.is_empty() else "This story belongs to another pack: it can be read here, not changed.")
+		return
+	var keys: Array = selection.duplicate()
+	if keys.is_empty() and not _part.is_empty(): keys = (_part.keys as Array).duplicate()
+	var spot := _spot_of({"after": keys} if not keys.is_empty() else {"end": true})
+	# A response chosen takes a new response after it, not inside it.
+	if str(part.get("part", "")) == "response" and not keys.is_empty() and not _entry(str(keys[-1])).is_empty() and _entry(str(keys[-1])).node.kind == "response": spot = StoryBlocks.after_spot(_entry(str(keys[-1])))
+	if spot.is_empty(): spot = StoryBlocks.end_spot(row, entries, {})
+	_add_kind(str(part.get("part", "")), spot, _fight_at(spot), str(part.get("action", "")))
 
 func _pick_story(_anchor: Control, with_endings: bool, then: Callable) -> void:
 	var picker := _story_picker(with_endings)

@@ -21,6 +21,13 @@ var still := false
 var lines: Array[Dictionary] = []
 ## Where the nodes stand: a line runs behind them, and so do its bubbles.
 var _nodes: Array[Rect2] = []
+## Where something dragged over the board would land: {} for nowhere, {"wire":
+## [from, port, to]} for a line, {"after": Rect2} for the right edge of a part.
+var mark: Dictionary = {}:
+	set(value):
+		if value == mark: return
+		mark = value
+		queue_redraw()
 var _mark := ""
 var _time := 0.0
 var _since := 0.0
@@ -81,7 +88,7 @@ func _measure() -> void:
 		if not view.intersects(reach.grow(1.0)): continue
 		var lengths := PackedFloat32Array([0.0])
 		for index in range(1, points.size()): lengths.append(lengths[index - 1] + points[index - 1].distance_to(points[index]))
-		lines.append({"points": points, "lengths": lengths, "total": lengths[-1], "colour": from.get_output_port_color(link.from_port), "quiet": [], "from": link.from_node, "to": link.to_node})
+		lines.append({"points": points, "lengths": lengths, "total": lengths[-1], "colour": from.get_output_port_color(link.from_port), "quiet": [], "from": link.from_node, "port": int(link.from_port), "to": link.to_node})
 	_hush()
 
 ## Lines that leave one node, or enter one, often run side by side for a while.
@@ -149,6 +156,7 @@ func _covered(point: Vector2) -> bool:
 
 func _draw() -> void:
 	var zoom := graph.zoom if graph != null else 1.0
+	_draw_mark()
 	var radius := clampf(4.8 * zoom, 3.6, 5.2)
 	var ring := Color(EditorTheme.color("well"), 0.9)
 	var spacing := SPACING * clampf(zoom, 0.7, 1.0)
@@ -181,3 +189,20 @@ func _draw() -> void:
 					draw_circle(spot[0], size_now + 1.5, ring)
 					draw_circle(spot[0], size_now, colour)
 			distance += spacing
+
+## The line or the part's edge a drop would land on, in the colour of every insert mark.
+func _draw_mark() -> void:
+	if mark.is_empty(): return
+	var colour := EditorTheme.color("info")
+	if mark.has("after"):
+		var rect: Rect2 = mark.after
+		draw_line(Vector2(rect.end.x + 3.0, rect.position.y - 2.0), Vector2(rect.end.x + 3.0, rect.end.y + 2.0), colour, 3.0)
+		return
+	var wire: Array = mark.get("wire", [])
+	for line: Dictionary in lines:
+		if wire.size() < 3 or line.from != wire[0] or int(line.port) != int(wire[1]) or line.to != wire[2]: continue
+		draw_polyline(line.points, colour, 5.0, true)
+		var middle: Vector2 = along(line, float(line.total) * 0.5)[0]
+		draw_circle(middle, 8.0, colour)
+		draw_line(middle - Vector2(4.0, 0.0), middle + Vector2(4.0, 0.0), EditorTheme.color("well"), 2.0)
+		draw_line(middle - Vector2(0.0, 4.0), middle + Vector2(0.0, 4.0), EditorTheme.color("well"), 2.0)

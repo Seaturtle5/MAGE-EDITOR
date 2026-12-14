@@ -38,7 +38,7 @@ Home offers the things an author wants to make: talk to a character, something h
 
 The story you open is drawn from left to right, in the same order as its blocks: a part that names it and says what starts it, then a one-line node for each run of text and actions, a **Check** for each "only if" with a way out for every answer, **The player chooses** with a row for each response, fights, and where it ends. What follows a part stands to its right, and a long story goes on on the next line, as text does; what a check's answer or a response leads to stands beside it, one under the other. The lines run straight and turn at right angles, each in a lane of its own, and bubbles float along them the way they lead.
 
-Choose a node and the side editor lists its blocks alone, ready to change; **Whole story** lists every block again. A story this one leads to is a node where the line to it leaves, and the stories that lead here are named in the story's own part: click either to open that story.
+Choose a node and the side editor lists its blocks alone, ready to change; **Whole story** lists every block again. New parts are dragged in from the list of parts above the library, onto a node or onto a line. A story this one leads to is a node where the line to it leaves, and the stories that lead here are named in the story's own part: click either to open that story.
 
 ![A conversation: the player's responses, each leading to its reply or to the story it goes on with](docs/images/conversation.png)
 
@@ -146,7 +146,10 @@ The story reads from left to right. When it reaches the edge of the board it goe
 
 - Click a node and the side editor lists the blocks it stands for, and nothing else: **This part**. A line above them says where the part stands ("Inside “Ask about the knife”"), the responses, answers and results it holds start folded as on the board, and the row under them adds a block after the part. **Whole story** lists every block with the part's blocks outlined; the editor remembers which of the two you use. It works the other way too: choose a block and its node is outlined.
 - A node is worked on where it stands. Double-click it to change it: a text opens to write, an action or a check opens its window. Right-click it for the menu its blocks have. `Delete`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Ctrl+D` work on the chosen nodes as on blocks.
-- A library entry dropped on a node lands after that node's blocks.
+- **Parts**, above the library, lists what a story is built from: Text, Action, Check, Response, Fight, Pause, Picture, Go on and Play, and the three actions you used last. Drag one onto a node and it lands after that node's blocks; drag it onto a line and it is put in there (the line is marked while you hold it over it); or drop it between the blocks on the right. A click on a part adds it after the chosen node, or at the story's end when none is chosen.
+- A library entry is dropped the same way: on a node, or on a line.
+- Drag a node onto a line to move its blocks there. Let go anywhere else and it goes back to its place.
+- Drag a way out (a dot on the right of a node) onto the empty board to choose what should happen there: the list of parts opens for the start of that way.
 - A problem the check finds is marked on the node it is in, with ⚠ and a red edge; rest the pointer on it to read it.
 - Bubbles float along every line the way it leads. With **Reduce motion** in the settings the lines carry arrowheads instead.
 - Orange dots are ways you can lead elsewhere: drag one to another story's card (a response, the ending, a played story). Right-click a line to remove the link. Blue lines follow from the blocks themselves.
@@ -284,7 +287,7 @@ Every drag has a menu or a key that does the same.
 - The roles and change texts of saved values cannot be changed.
 - In the writing window, variations and conditional words are written as marked text, not as panels; there is no spell check.
 - The map does not set a region's travel order or map grid; a door that leads into an area is set in the door's details. Exits that stories make in play are placed by the game's layout but not drawn as paths.
-- The board draws the flow of one story at a time and lays it out by itself: a node you move goes back to its place when the story changes. A new part is added in the side editor, not on the board, and the lines inside a story cannot be dragged: they follow the order of the blocks.
+- The board draws the flow of one story at a time and lays it out by itself: a node cannot be given a place of its own. Inside a story a line cannot be led to another node: the lines follow the order of the blocks, and a node is moved by dragging it onto a line.
 - With very many packs loaded (several thousand pieces of content), the preview under the blocks updates when you ask. A check of your own pack does not look again at the other packs' stories: a problem your change causes in another pack's story shows after **Check**.
 - A board of every story of a large game is not drawn: beyond 150 cards the board shows the first ones and says how many are left out.
 

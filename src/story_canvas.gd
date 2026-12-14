@@ -13,6 +13,10 @@ signal block_requested(line: int, keys: Array)
 ## A part of the flow is to be worked on as its blocks are in the side editor:
 ## "open" (change it), "menu", "remove", "copy", "cut", "paste" or "duplicate".
 signal part_requested(what: String, keys: Array)
+## A way out was dragged onto the empty board: what should happen at that spot is asked for.
+signal place_requested(where: Dictionary)
+## A part was dragged onto a line: its blocks are to be moved to that place of the story.
+signal part_moved(keys: Array, where: Dictionary)
 
 var workspace: PackWorkspace
 var graph: GraphEdit
@@ -135,8 +139,8 @@ func _ready() -> void:
 		refresh())
 	toolbar.add_child(focused)
 	help_label = Label.new()
-	help_label.text = "Double-click a part to change it, right-click it for more. Library entries can be dropped on a part."
-	help_label.tooltip_text = help_label.text + "\nA story reads from left to right; a long one goes on on the next line, as text does. Click another story's part to open it.\nWhat a check's answers and the player's responses lead to stands to their right, one under the other. Delete, Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+D work on the chosen parts as on blocks.\nOrange dots are ways you can lead elsewhere: drag one to another story's part. Right-click a line to remove its link. Blue lines follow from the blocks themselves."
+	help_label.text = "Double-click a part to change it, right-click it for more. Drop a part or a library entry on a part or on a line."
+	help_label.tooltip_text = help_label.text + "\nA story reads from left to right; a long one goes on on the next line, as text does. Click another story's part to open it.\nA part from the list on the left, or a library entry, lands after the part it is dropped on, or in the line it is dropped on. Drag a part of the board onto a line to move it there. Drag a way out onto the empty board to choose what happens there.\nWhat a check's answers and the player's responses lead to stands to their right, one under the other. Delete, Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+D work on the chosen parts as on blocks.\nOrange dots are ways you can lead elsewhere: drag one to another story's part. Right-click a line to remove its link. Blue lines follow from the blocks themselves."
 	help_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	help_label.theme_type_variation = "MutedLabel"
 	help_label.add_theme_font_size_override("font_size", 12)
@@ -151,6 +155,10 @@ func _ready() -> void:
 	graph.minimap_size = Vector2(170, 110)
 	graph.right_disconnects = true
 	graph.line_maker = line_between
+	graph.accepts = _accepts_drop
+	graph.connection_to_empty.connect(_way_to_empty)
+	graph.mouse_exited.connect(func() -> void:
+		if bubbles != null: bubbles.mark = {})
 	graph.visibility_changed.connect(_looked_at)
 	graph.resized.connect(func() -> void:
 		if _flow_drawn and _laid_out and absf(graph.size.x - _placed_width) > 8.0: _place_focus())
@@ -173,6 +181,8 @@ func _ready() -> void:
 
 func configure(value: PackWorkspace) -> void:
 	workspace = value
+	# The board is built before it is given the pack: without this it took no drop at all.
+	if graph != null: graph.workspace = value
 
 ## Arranges the board again: the story in focus from the top down, or, with
 ## every story shown, the cards left to right as the stories lead to each other.
@@ -578,6 +588,8 @@ func _build_flow() -> void:
 			_way(card, str(line.text), str(line.get("tip", "")), line.get("muted", false))
 			card.set_slot(at + 1, false, 0, Color.WHITE, line.has("port"), 0, _way_colour(line.get("port", {})))
 		card.gui_input.connect(_part_input.bind(card.name))
+		card.position_offset_changed.connect(_part_over.bind(card.name))
+		card.dragged.connect(_part_let_go.bind(card.name))
 		card.selected = int(item.line) in chosen
 		graph.add_child(card)
 		flow_names[card.name] = item
@@ -636,6 +648,93 @@ func _ask_parts(what: String) -> void:
 		var card := graph.get_node_or_null(NodePath(str(item.name))) as GraphNode
 		if card != null and card.selected: keys.append_array(item.keys)
 	if not keys.is_empty(): part_requested.emit(what, keys)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END and bubbles != null: bubbles.mark = {}
+
+## Asked while something is dragged over the board. A library entry can be
+## dropped anywhere; a part from the list of parts only in a story that can be
+## changed. Where it would land is marked: a line, or the edge of a part.
+func _accepts_drop(point: Vector2, data: Variant) -> bool:
+	var part := DragPayload.is_part(data)
+	if not part and DragPayload.resolve(workspace, data).is_empty(): return false
+	var writable: bool = _flow_drawn and flow != null and graph_rows.has(focus_card) and graph_rows[focus_card].doc.writable
+	if bubbles != null: bubbles.mark = _mark_at(point) if writable else {}
+	return writable or not part
+
+func _mark_at(point: Vector2) -> Dictionary:
+	for name: StringName in flow_names:
+		var card := graph.get_node_or_null(NodePath(name)) as GraphNode
+		if card == null or not card.visible or (flow_names[name].keys as Array).is_empty(): continue
+		var rect := Rect2(card.position, card.size * graph.zoom)
+		if rect.has_point(point): return {"after": rect}
+	var wire := graph.get_closest_connection_at_point(point, 12.0)
+	if wire.is_empty() or _place_of_wire(wire.from_node, int(wire.from_port), wire.to_node).is_empty(): return {}
+	return {"wire": [wire.from_node, int(wire.from_port), wire.to_node]}
+
+## Where in the story a point of the board is, for what is dropped there:
+## {"after": keys} on a part, and on a line {"before": keys} (the part it leads
+## to), {"inside": key} (the response, answer or result it leaves), {"start":
+## true} or {"end": true}. {} where there is neither.
+func place_at(point: Vector2) -> Dictionary:
+	if flow == null or not _flow_drawn: return {}
+	var keys := part_at(point)
+	if not keys.is_empty(): return {"after": keys}
+	var wire := graph.get_closest_connection_at_point(point, 12.0)
+	if wire.is_empty(): return {}
+	return _place_of_wire(wire.from_node, int(wire.from_port), wire.to_node)
+
+func _place_of_wire(from: StringName, port: int, to: StringName) -> Dictionary:
+	if flow_names.has(to):
+		var keys: Array = flow_names[to].keys
+		return {"end": true} if keys.is_empty() else {"before": keys.duplicate()}
+	return _place_of_way(from, port, false)
+
+## Where a way out of a part leads: into what it belongs to (`first`: at its
+## start, otherwise at its end), or on after the part.
+func _place_of_way(from: StringName, port: int, first: bool) -> Dictionary:
+	if from == focus_card: return {"start": true}
+	if flow == null or not flow_names.has(from): return {}
+	var way := flow.way(str(from), port)
+	if way.has("part"): return {"into" if first else "inside": str(way.part)}
+	var keys: Array = flow_names[from].keys
+	return {"end": true} if keys.is_empty() else {"after": keys.duplicate()}
+
+## The line a part lies on with its middle while it is dragged: [from, port, to];
+## none when there is no line there, or only one of its own.
+func _wire_under(name: StringName) -> Array:
+	var card := graph.get_node_or_null(NodePath(name)) as GraphNode
+	if card == null or not flow_names.has(name) or (flow_names[name].keys as Array).is_empty(): return []
+	var wire := graph.get_closest_connection_at_point(card.position + card.size * graph.zoom * 0.5, 14.0)
+	if wire.is_empty() or wire.from_node == name or wire.to_node == name: return []
+	if _place_of_wire(wire.from_node, int(wire.from_port), wire.to_node).is_empty(): return []
+	return [wire.from_node, int(wire.from_port), wire.to_node]
+
+## A part is being dragged: the line it would be moved into is marked.
+func _part_over(name: StringName) -> void:
+	if not _laid_out or bubbles == null or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): return
+	var card := graph.get_node_or_null(NodePath(name)) as GraphNode
+	if card == null or not card.selected: return
+	var wire := _wire_under(name)
+	bubbles.mark = {"wire": wire} if not wire.is_empty() else {}
+
+## A dragged part was let go. On a line its blocks are moved there; anywhere
+## else it goes back to its place, since the board lays the story out.
+func _part_let_go(_from: Vector2, _to: Vector2, name: StringName) -> void:
+	var wire := _wire_under(name)
+	if bubbles != null: bubbles.mark = {}
+	var chosen := 0
+	for other: StringName in flow_names:
+		var card := graph.get_node_or_null(NodePath(other)) as GraphNode
+		if card != null and card.selected: chosen += 1
+	if not wire.is_empty() and chosen <= 1: part_moved.emit((flow_names[name].keys as Array).duplicate(), _place_of_wire(wire[0], int(wire[1]), wire[2]))
+	_place_focus.call_deferred()
+
+## A way out let go over the empty board: the place it leads to is asked for.
+func _way_to_empty(from: StringName, port: int, _at: Vector2) -> void:
+	if not _flow_drawn: return
+	var where := _place_of_way(from, port, true)
+	if not where.is_empty(): place_requested.emit(where)
 
 ## The blocks of the part of the flow under a point of the board; none where there is no part.
 func part_at(point: Vector2) -> Array:

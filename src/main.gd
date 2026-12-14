@@ -74,6 +74,7 @@ var theme_picker: OptionButton
 var new_triggers: EventTriggers
 
 var story_editor: StoryEditor
+var part_shelf: PartShelf
 var home: PackHome
 var connections: ConnectionsView
 var wizard: TaskWizard
@@ -331,6 +332,13 @@ func _build_ui() -> void:
 	var left := VBoxContainer.new()
 	left.custom_minimum_size.x = 236
 	split.add_child(left)
+	# The parts a story is built from, shown while a story is open.
+	part_shelf = PartShelf.new()
+	part_shelf.visible = false
+	part_shelf.chosen.connect(func(part: Dictionary) -> void:
+		if story_editor != null and story_editor.visible: story_editor.add_part(part)
+		else: _show_error("Open a story to add this to."))
+	left.add_child(part_shelf)
 	var library_title := _label("LIBRARY", 13)
 	library_title.theme_type_variation = "MutedLabel"
 	library_title.tooltip_text = "Choose an entry to open it, or drag it into a story, onto the map or onto a matching picker."
@@ -467,6 +475,10 @@ func _build_ui() -> void:
 	right_side.add_child(story_editor)
 	story_editor.hide()
 	story_editor.visibility_changed.connect(_fit_right_side)
+	story_editor.visibility_changed.connect(func() -> void:
+		part_shelf.visible = story_editor.visible
+		if part_shelf.visible: part_shelf.refresh())
+	story_editor.changed.connect(func(_row: Dictionary) -> void: part_shelf.refresh())
 	story_editor.changed.connect(_on_canvas_changed)
 	story_editor.problem.connect(_show_error)
 	story_editor.try_requested.connect(func(row: Dictionary) -> void: _play({"start": Playtest.place_for(workspace, row)}, Playtest.story_id(row)))
@@ -1976,6 +1988,12 @@ func _build_graph_tab() -> void:
 	story_canvas.problem.connect(_show_error)
 	story_canvas.block_requested.connect(func(_line: int, keys: Array) -> void:
 		if story_editor != null and story_editor.visible: story_editor.select_blocks(keys))
+	story_canvas.part_moved.connect(func(keys: Array, where: Dictionary) -> void:
+		if story_editor != null and story_editor.visible: story_editor.move_to(keys, where)
+		else: _show_error("Open the story's blocks on the right to move this part."))
+	story_canvas.place_requested.connect(func(where: Dictionary) -> void:
+		if story_editor != null and story_editor.visible: story_editor.ask_at(where)
+		else: _show_error("Open the story's blocks on the right to add here."))
 	story_canvas.part_requested.connect(func(what: String, keys: Array) -> void:
 		if story_editor != null and story_editor.visible: story_editor.act_on(keys, what)
 		else: _show_error("Open the story's blocks on the right to change this part."))
@@ -2243,7 +2261,6 @@ func _new_story_node() -> void:
 	_set_new_type("scene")
 	_go_new_step(1)
 
-
 func _toggle_advanced(enabled: bool) -> void:
 	for i in 3:
 		tabs.set_tab_hidden(i, not enabled)
@@ -2294,7 +2311,6 @@ func _open_reference_definition(index: int) -> void:
 		tabs.current_tab = 3
 	else:
 		tabs.current_tab = 4
-
 
 func _build_workflow() -> void:
 	actions = ContentActions.new()
@@ -2510,14 +2526,18 @@ func _update_tour() -> void:
 	var steps := ["1 / 6 · The library\nOn the left is everything in your pack, by kind, and the other packs you loaded. Choose an entry to open it, or drag it into a story or onto the map.", "2 / 6 · Home\nChoose a task on Home: talk to a character, make an item, start a quest. A task asks a few questions and builds the pieces, connected. One Undo takes it all back.", "3 / 6 · Stories and blocks\nOn Stories, each card is a story. Select one to see its blocks on the right. Every block is a sentence; the coloured parts can be changed. Add with + Text, + Action or + More.", "4 / 6 · Preview and Play\nUnder the blocks you read the story as a sample player would. Play, in the top bar, starts the real game on your pack with its own saves. Open Play again and it lists what the game just showed: choose a passage to open its block.", "5 / 6 · Check and save\nThe tick in the top bar checks your pack with the game engine. Save writes your changes. Every change can be undone, and unsaved work is kept for you if something goes wrong.", "6 / 6 · Your own pack, and the finished game\nPack › New pack starts a game of your own from its name alone; it can be played at once. Pictures are dropped on the window, many at a time. When the game is ready, Pack › Build the game makes it for Windows, Linux, macOS, Android and the web."]
 	tour_text.text = steps[tour_step]
 
-
 func _story_drop(data: Dictionary, position: Vector2) -> void:
 	var content := DragPayload.resolve(workspace, data)
 	var target: Dictionary = story_canvas.context_row
-	# On a part of the story in focus: it lands after that part's blocks.
-	var part := story_canvas.part_at(position)
-	if not part.is_empty() and story_editor != null and story_editor.visible:
-		story_editor.drop_after(part, data)
+	# On a part of the story in focus it lands after that part's blocks, on a line in that line.
+	var where := story_canvas.place_at(position)
+	var listed: bool = story_editor != null and story_editor.visible
+	if not where.is_empty() and listed:
+		story_editor.drop_on(where, data)
+		return
+	if DragPayload.is_part(data):
+		# A part dropped on the empty board goes to the story's end.
+		if listed: story_editor.drop_on({"end": true}, data)
 		return
 	for name: StringName in story_canvas.graph_rows:
 		var card := story_canvas.graph.get_node(NodePath(name)) as Control

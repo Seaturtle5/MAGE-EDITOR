@@ -239,6 +239,16 @@ func port(name: String, index: int) -> Dictionary:
 		at += 1
 	return {}
 
+## The row a way out of a node belongs to (with `part`, the response, answer or
+## result it stands for, where it has one): {} when the node has no such way.
+func way(name: String, index: int) -> Dictionary:
+	var at := 0
+	for row: Dictionary in node(name).get("rows", []):
+		if not row.has("port"): continue
+		if at == index: return row
+		at += 1
+	return {}
+
 ## The node a line of the file belongs to, or "".
 func node_at(line: int) -> String:
 	for entry: Dictionary in nodes:

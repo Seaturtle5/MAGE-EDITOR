@@ -8,9 +8,14 @@ var workspace: PackWorkspace
 ## Called with where a line leaves and where it enters, both in the board's own
 ## measure times its zoom; returns the line's points.
 var line_maker: Callable
+## Asked while something is dragged over the board: func(position, data) -> bool.
+## Without it the board takes library entries anywhere.
+var accepts: Callable
 
-func _can_drop_data(_position: Vector2, data: Variant) -> bool:
-	return workspace != null and not DragPayload.resolve(workspace, data).is_empty()
+func _can_drop_data(position: Vector2, data: Variant) -> bool:
+	if workspace == null: return false
+	if accepts.is_valid(): return accepts.call(position, data)
+	return not DragPayload.resolve(workspace, data).is_empty()
 
 func _drop_data(position: Vector2, data: Variant) -> void:
 	if _can_drop_data(position, data): content_dropped.emit(data, position)
