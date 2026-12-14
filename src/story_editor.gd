@@ -50,6 +50,12 @@ var part_line := 0
 var part_button: Button
 var whole_button: Button
 var _part: Dictionary = {}
+## The window that asks for the name of a story made from blocks.
+var _name_dialog: ConfirmationDialog
+var _name_edit: LineEdit
+var _name_then: Callable
+## Blocks were made a story of their own: the ID of the new scene.
+signal made_story(id: String)
 ## The responses, answers and results of the part shown: they start folded, as on the board.
 var _part_folds: Dictionary = {}
 var drawn_revision := -1
@@ -937,6 +943,38 @@ func _wrap(targets: Array[Dictionary]) -> void:
 			var issue := StoryGraph.wrap_in_condition(row, whole, condition, snapshot)
 			return issue if not issue.is_empty() else workspace.require_condition(Condition.compile(condition))))
 
+## Asks for a name and makes the blocks a story of their own, played from where they stood.
+func make_story(targets: Array[Dictionary]) -> void:
+	if targets.is_empty(): return
+	if _name_dialog == null:
+		_name_dialog = ConfirmationDialog.new()
+		_name_dialog.title = "A story of its own"
+		_name_dialog.ok_button_text = "Make the story"
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 8)
+		var note := Label.new()
+		note.custom_minimum_size.x = 420
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		note.text = "The blocks become a story of their own, written after this one in the same file. Here the story plays it and comes back. Other stories can then lead to it too."
+		box.add_child(note)
+		_name_edit = LineEdit.new()
+		_name_edit.placeholder_text = "Name of the new story"
+		_name_edit.text_changed.connect(func(text: String) -> void: _name_dialog.get_ok_button().disabled = text.strip_edges().is_empty())
+		box.add_child(_name_edit)
+		_name_dialog.add_child(box)
+		_name_dialog.register_text_enter(_name_edit)
+		_name_dialog.confirmed.connect(func() -> void:
+			var named := _name_edit.text.strip_edges()
+			if not named.is_empty() and _name_then.is_valid(): _name_then.call(named))
+		add_child(_name_dialog)
+	_name_then = func(named: String) -> void:
+		var id := workspace.unique_id(named, "scene")
+		if _perform("Make a story of its own", func() -> String: return StoryBlocks.make_story(row, targets, id, snapshot)): made_story.emit(id)
+	_name_edit.text = ""
+	_name_dialog.get_ok_button().disabled = true
+	AuthoringLayout.popup(_name_dialog, Vector2i(480, 220))
+	_name_edit.grab_focus()
+
 func _dropped(data: Dictionary, spot: Dictionary) -> void:
 	if DragPayload.is_part(data):
 		if not row.doc.writable: problem.emit("This story belongs to another pack: it can be read here, not changed.")
@@ -1120,6 +1158,7 @@ func _open_menu(entry: Dictionary, anchor: Control) -> void:
 		add.call("Move up", func() -> void: _perform("Move a block up", func() -> String: return StoryBlocks.move_many(row, [unit], int(siblings[index - 1].line), str(unit.indent), snapshot)), movable and index > 0)
 		add.call("Move down", func() -> void: _perform("Move a block down", func() -> String: return StoryBlocks.move_many(row, [unit], int(siblings[index + 1].end_line), str(unit.indent), snapshot)), movable and index >= 0 and index + 1 < siblings.size())
 		if node.kind != "response": add.call("Only if…  (put inside a condition)", func() -> void: _wrap(_targets(entry)), movable)
+		if node.kind != "response": add.call("Make it a story of its own…", func() -> void: make_story(_targets(entry)), movable)
 		menu.add_separator()
 		add.call("Copy", func() -> void: _copy(_targets(entry)))
 		add.call("Cut", func() -> void: _cut(_targets(entry)), movable)

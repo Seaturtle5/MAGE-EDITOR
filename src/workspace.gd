@@ -440,7 +440,6 @@ static func types() -> Array:
 	out.sort()
 	return out
 
-
 ## Packs up to this size are checked in full, at once, when opened and after each change.
 const LIGHT := 400
 
@@ -475,7 +474,6 @@ func open_pack(folder: String) -> String:
 	if rows.size() <= LIGHT: validate()
 	return ""
 
-
 func add_reference(folder: String) -> String:
 	folder = folder.simplify_path().trim_suffix("/")
 	if target.is_empty():
@@ -484,7 +482,6 @@ func add_reference(folder: String) -> String:
 		return "This pack is already loaded."
 	var refused := add_references([folder])
 	return str(refused.get(folder, "")).replace("It has no valid pack.fsc.", "Choose a folder with a valid pack.fsc.").replace("It must be separate from the packs already loaded.", "A reference pack must be separate from the working pack.")
-
 
 ## Adds several packs to use their content, with one check at the end.
 ## Returns the folders that could not be added, with the reason.
@@ -512,12 +509,10 @@ func manifest(folder: String) -> Dictionary:
 		return info
 	return read_manifest(folder)
 
-
 func _scan(folder: String, writable: bool) -> void:
 	var files: Array[String] = []
 	_list_files(folder, files)
 	for path: String in files: documents[path] = PackDocument.new(path, writable)
-
 
 ## More content than this is checked in full only when asked, and its
 ## preview is refreshed on request: a full check of every pack takes seconds.
@@ -711,7 +706,6 @@ func owner(path: String) -> String:
 			return folder
 	return ""
 
-
 ## The rows of one type, in the order they have in `rows` (by ID, then pack).
 ## The rows are kept sorted by type, so these lie together and are found by
 ## their place: with a whole game loaded, walking every row to pick out one
@@ -726,7 +720,6 @@ func find_row(path: String, type: String, id: String, mode: String = "define", o
 	var key := row_key(path, type, id, mode, ordinal)
 	return _own_index.get(key, _reference_index.get(key, {}))
 
-
 func dirty_count() -> int:
 	var count := 0
 	for path: String in _own_rows:
@@ -734,7 +727,6 @@ func dirty_count() -> int:
 	for doc: PackDocument in documents.values():
 		if doc.writable and not _own_rows.has(doc.path) and doc.dirty(): count += 1
 	return count
-
 
 func save_all() -> String:
 	# Check the entire write set before the first write.
@@ -753,7 +745,6 @@ func save_all() -> String:
 				return error
 	return ""
 
-
 func add_requirement(id: String) -> String:
 	var doc: PackDocument = documents[target.path_join("pack.fsc")]
 	var definition: FscParser.Definition = doc.definitions().filter(func(candidate: FscParser.Definition) -> bool: return candidate.type == "pack")[0]
@@ -765,7 +756,6 @@ func add_requirement(id: String) -> String:
 	var error := doc.set_field(definition, "requires", ", ".join(requirements))
 	reindex()
 	return error
-
 
 func create_definition(type: String, id: String, mode: String = "define", initial: String = "") -> String:
 	if target.is_empty():
@@ -805,7 +795,6 @@ func create_definition(type: String, id: String, mode: String = "define", initia
 	reindex()
 	return ""
 
-
 static func template(type: String, id: String) -> String:
 	match type:
 		"scene", "text": return "Write your story here."
@@ -823,7 +812,6 @@ static func template(type: String, id: String) -> String:
 			var schema: Dictionary = ContentDB.SCHEMA.get(type, {})
 			return "name: " + id.capitalize() if schema.has("name") else "// Add fields using the Fields tab."
 
-
 ## Checks the working pack against the loaded packs with the engine's
 ## validator, unsaved changes included; with `everything`, every pack's
 ## stories again. Diagnostics carry the files' own paths.
@@ -832,13 +820,11 @@ func validate(everything: bool = false) -> void:
 		return
 	validate_buffers(everything)
 
-
 static func _original_path(path: String, mapping: Dictionary) -> String:
 	for stage: String in mapping:
 		if path.begins_with(stage + "/"):
 			return mapping[stage] + path.trim_prefix(stage)
 	return path
-
 
 static func _copy_folder(source: String, destination: String) -> void:
 	DirAccess.make_dir_recursive_absolute(destination)
@@ -852,7 +838,6 @@ static func _copy_folder(source: String, destination: String) -> void:
 		if not name.begins_with(".") and not dir.is_link(name):
 			_copy_folder(source.path_join(name), destination.path_join(name))
 
-
 static func _remove_folder(path: String) -> void:
 	var dir := DirAccess.open(path)
 	if dir == null:
@@ -862,7 +847,6 @@ static func _remove_folder(path: String) -> void:
 	for name in dir.get_directories():
 		_remove_folder(path.path_join(name))
 	DirAccess.remove_absolute(path)
-
 
 func mentions(row: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -880,7 +864,6 @@ func mentions(row: Dictionary) -> Array[Dictionary]:
 					result.append({"row": candidate, "line": candidate.def.line + i})
 					break
 	return result
-
 
 var _link_cache: Array[Dictionary] = []
 var _link_cache_key := ""
@@ -998,6 +981,12 @@ func rows_under(head: String) -> Array:
 	out.append_array(_reference_under.get(head, []))
 	return out
 
+## The story links that start in the working pack.
+func own_story_links() -> Array:
+	var out: Array = []
+	for list: Array in _own_link_lists(): out.append_array(list)
+	return out
+
 ## The story links that start in or lead to content with this ID.
 func links_touching(id: String) -> Array:
 	if _reference_touching_key != _reference_cache_key:
@@ -1058,7 +1047,6 @@ func _inside_working_pack(path: String) -> bool:
 			return false
 		current = current.path_join(part)
 	return true
-
 
 func transaction(label: String, operation: Callable) -> String:
 	var timing := Perf.start()
@@ -1484,7 +1472,6 @@ func hints(row: Dictionary) -> Array[String]:
 		_:
 			notes.append(Wording.name(definition.type))
 	return notes
-
 
 ## Every place in the working pack that changes or reads a saved value:
 ## [{row, line, text, changes}]. "adam.trust + 1" changes; a condition reads.

@@ -481,6 +481,7 @@ func _build_ui() -> void:
 	story_editor.changed.connect(func(_row: Dictionary) -> void: part_shelf.refresh())
 	story_editor.changed.connect(_on_canvas_changed)
 	story_editor.problem.connect(_show_error)
+	story_editor.made_story.connect(func(id: String) -> void: _set_status("“%s” is now a story of its own, played from here. Click its node on the board to open it." % Wording.readable(id)))
 	story_editor.try_requested.connect(func(row: Dictionary) -> void: _play({"start": Playtest.place_for(workspace, row)}, Playtest.story_id(row)))
 	story_editor.open_requested.connect(func(type: String, id: String) -> void:
 		for row: Dictionary in workspace.rows:

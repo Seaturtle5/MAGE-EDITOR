@@ -150,13 +150,15 @@ The story reads from left to right. When it reaches the edge of the board it goe
 - A library entry is dropped the same way: on a node, or on a line.
 - Drag a node onto a line to move its blocks there. Let go anywhere else and it goes back to its place.
 - Drag a way out (a dot on the right of a node) onto the empty board to choose what should happen there: the list of parts opens for the start of that way.
+- **Make it a story of its own…** in a node's or a block's menu takes the chosen blocks out into a new story, written after this one in the same file, and plays it where they stood; other stories can then lead to it too. Blocks that lead on to another story themselves can only be taken from the end of a story: there the story goes on with the new one instead.
 - A problem the check finds is marked on the node it is in, with ⚠ and a red edge; rest the pointer on it to read it.
 - Bubbles float along every line the way it leads. With **Reduce motion** in the settings the lines carry arrowheads instead.
 - Orange dots are ways you can lead elsewhere: drag one to another story's card (a response, the ending, a played story). Right-click a line to remove the link. Blue lines follow from the blocks themselves.
 - A very long story draws its first sixty parts and says how many blocks are further in.
 - **The stories you open are tabs** above the board. A story opened from the library, from a line of the board or from a card gets a tab; click a tab to go back to that story. The × closes the tab (so do the wheel button and `Ctrl+W`), and right-click offers **Close the others** and **Close all**. Closing a tab closes nothing but the tab: the story and its changes stay in the pack. The editor remembers the open stories of a pack, and keeps at most twelve open: the one you looked at longest ago gives up its tab.
 - **A blue dot marks what is not saved:** on the tab of a story with changes, and on each node whose blocks changed since you saved. **Save** takes the dots away.
-- **All stories**, the first tab, shows every story as a card, without a flow. Click a card to see its blocks, double-click it to open the story in a tab of its own.
+- **All stories**, the first tab, shows the stories of your pack as cards, without a flow. Click a card to see its blocks, double-click it to open the story in a tab of its own.
+- **A pack with more than forty stories shows them in groups,** one for each file, named by the file, with the number of its stories. A line between two groups says that stories of the one lead to stories of the other, and the row it starts from says how many ways. ▸ on a group lists its stories (click one to open it); ▦ shows the group's stories as cards with the lines between them, and **‹ Groups** leads back. The editor remembers which groups you opened.
 - **After Play, the board shows where the game went:** the lines it took are drawn broad in green and the nodes it played have a green frame. **Last play** above the board hides it. It is shown until the file changes, since the game's lines are then no longer the ones on the board.
 - **Focus only** leaves out the cards around the story. **Tidy up** puts everything back in its place after you moved it.
 
@@ -291,7 +293,9 @@ Every drag has a menu or a key that does the same.
 - The roles and change texts of saved values cannot be changed.
 - In the writing window, variations and conditional words are written as marked text, not as panels; there is no spell check.
 - The map does not set a region's travel order or map grid; a door that leads into an area is set in the door's details. Exits that stories make in play are placed by the game's layout but not drawn as paths.
-- The board draws the flow of one story at a time and lays it out by itself: a node cannot be given a place of its own. Inside a story a line cannot be led to another node: the lines follow the order of the blocks, and a node is moved by dragging it onto a line.
+- The board draws the flow of one story at a time and lays it out by itself: a node cannot be given a place of its own. Inside a story a line cannot be led to another node: the lines follow the order of the blocks, and a node is moved by dragging it onto a line. To lead a way to blocks further up, make those blocks a story of their own.
+- The way of the last Play is worked out from the texts the game showed: between two nodes played one after the other the shortest way is drawn, which can be the wrong one where two ways are equally short. It is not drawn at all once the file has changed.
+- On All stories of a large pack the groups are the pack's files, a group lists its first eighty stories, and the lines between groups are not sorted to keep them from crossing. Stories of the other packs are not on this board.
 - With very many packs loaded (several thousand pieces of content), the preview under the blocks updates when you ask. A check of your own pack does not look again at the other packs' stories: a problem your change causes in another pack's story shows after **Check**.
 - A board of every story of a large game is not drawn: beyond 150 cards the board shows the first ones and says how many are left out.
 

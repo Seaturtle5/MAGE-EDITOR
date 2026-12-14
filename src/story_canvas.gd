@@ -42,6 +42,22 @@ var _played: Array = []
 ## Whether the way the game went is drawn (the toolbar's Last play).
 var show_played := true
 var played_button: CheckButton
+## The board of all stories of a large pack: its groups (`StoryGroups`), and the files of those that are open.
+var groups: Array[Dictionary] = []
+var open_groups: Dictionary = {}
+var _grouped := false
+## The file of the group whose stories are shown as cards, or "" for the groups themselves.
+var group_focus := ""
+var groups_button: Button
+## A group's cards are put in order once they have their real heights.
+var _tidy_settled := false
+var _groups_mark := ""
+const GROUP_WIDTH := 250.0
+## At most this many groups a group leads to have a row and a line of their own, and this many stories are listed in an open group.
+const GROUP_LEADS := 6
+const GROUP_ROWS := 80
+## A column of groups is not taller than this: the next ones start a new column.
+const GROUP_COLUMN := 1300.0
 var context_label: Label
 var context_row: Dictionary = {}
 var picker_image: TextureRect
@@ -113,6 +129,7 @@ func _ready() -> void:
 	story_tabs.story_chosen.connect(open_story)
 	story_tabs.all_chosen.connect(func() -> void:
 		show_everything = true
+		group_focus = ""
 		refresh())
 	story_tabs.list_changed.connect(_save_layout)
 	var toolbar := HFlowContainer.new()
@@ -133,6 +150,12 @@ func _ready() -> void:
 	create.tooltip_text = "Write a new story. It gets a tab of its own, and other stories can lead to it."
 	create.pressed.connect(func() -> void: new_story_requested.emit())
 	story_tabs.add_child(create)
+	groups_button = Button.new()
+	groups_button.text = "‹ Groups"
+	groups_button.tooltip_text = "Back to the groups of all stories."
+	groups_button.visible = false
+	groups_button.pressed.connect(show_group.bind(""))
+	toolbar.add_child(groups_button)
 	played_button = CheckButton.new()
 	played_button.text = "Last play"
 	played_button.tooltip_text = "Where the game went the last time you pressed Play: the lines it took are drawn broad and the parts it played have a frame.\nIt is shown until this file changes: after that the game's lines are no longer these."
@@ -180,7 +203,8 @@ func _ready() -> void:
 		if bubbles != null: bubbles.mark = {})
 	graph.visibility_changed.connect(_looked_at)
 	graph.resized.connect(func() -> void:
-		if _flow_drawn and _laid_out and absf(graph.size.x - _placed_width) > 8.0: _place_focus())
+		if _flow_drawn and _laid_out and absf(graph.size.x - _placed_width) > 8.0: _place_focus()
+		elif _grouped and _laid_out: _place_groups())
 	graph.connection_request.connect(_connect_response)
 	graph.disconnection_request.connect(_disconnect_response)
 	graph.node_selected.connect(_node_selected)
@@ -207,6 +231,9 @@ func configure(value: PackWorkspace) -> void:
 ## Arranges the board again: the story in focus from the top down, or, with
 ## every story shown, the cards left to right as the stories lead to each other.
 func tidy() -> void:
+	if _grouped:
+		_place_groups()
+		return
 	if _flow_drawn:
 		_place_focus()
 		_show_context()
@@ -268,7 +295,7 @@ func refresh() -> void:
 		story_tabs.refresh()
 		if show_everything or context_row.is_empty(): story_tabs.show_all()
 		else: story_tabs.show_story(context_row)
-	var which := "All loaded stories" if show_everything and not focus_only else ("Choose a story to start writing." if context_row.is_empty() else "%s › %s › %s" % [context_row.pack, EventTriggers.title_for(workspace, context_row.def.type, context_row.def.id), str(context_row.get("script_field", "Story")).capitalize()])
+	var which := "All stories" if show_everything and not focus_only else ("Choose a story to start writing." if context_row.is_empty() else "%s › %s › %s" % [context_row.pack, EventTriggers.title_for(workspace, context_row.def.type, context_row.def.id), str(context_row.get("script_field", "Story")).capitalize()])
 	context_label.text = which
 	var visible_rows: Array = []
 	if focus_only and not context_row.is_empty():
@@ -299,16 +326,11 @@ func refresh() -> void:
 		if not focused_script.is_empty():
 			var focused := _fresh_row(focused_script)
 			if not focused.is_empty(): visible_rows.push_front(focused)
-	elif show_everything:
-		visible_rows = workspace.rows.duplicate()
-		if not focused_script.is_empty():
-			var focused := _fresh_row(focused_script)
-			if not focused.is_empty(): visible_rows.push_front(focused)
 	else:
-		# Nothing is in focus: the stories of the working pack, not those of every pack loaded beside it.
+		# All stories, or nothing in focus: the stories of the working pack, not those of every pack loaded beside it.
 		for path: String in workspace._own_rows: visible_rows.append_array(workspace._own_rows[path].rows)
 		visible_rows.sort_custom(PackWorkspace._row_order)
-	if focus_only or show_everything or context_row.is_empty(): context_label.text += " · " + ("This interaction only" if focus_only else ("All packs" if show_everything else "The stories of your pack"))
+	if focus_only or show_everything or context_row.is_empty(): context_label.text += " · " + ("This interaction only" if focus_only else "The stories of your pack")
 	var shown: Array = []
 	for row: Dictionary in visible_rows:
 		if row.def.type in ["scene", "menu", "event", "character"] or row.has("script_field"): shown.append(row)
@@ -338,6 +360,32 @@ func refresh() -> void:
 				if not next.has(id) or row.def.mode == "define": next[id] = row
 		if first.is_empty(): first.append(context_row)
 		shown = first + next.values()
+	var of_group := ""
+	if not with_flow and not group_focus.is_empty() and shown.size() > StoryGroups.SMALL:
+		# One group of a large pack: its stories as cards, with the lines between them.
+		var own: Array = shown.filter(func(row: Dictionary) -> bool: return str(row.doc.path) == group_focus)
+		if own.is_empty(): group_focus = ""
+		else:
+			shown = own
+			of_group = Wording.readable(group_focus.get_file().get_basename())
+	groups_button.visible = not of_group.is_empty()
+	if not with_flow and of_group.is_empty() and shown.size() > StoryGroups.SMALL:
+		# A large pack: a card for each file's stories, opened to see them.
+		_draw_groups(shown)
+		Perf.stop("board: groups", timing)
+		var key := _row_key(context_row) if not context_row.is_empty() else ""
+		if key != shown_context:
+			shown_context = key
+			if not context_row.is_empty(): context_changed.emit(context_row)
+		context_label.text = "%d stories of your pack in %d groups, one for each file · open a group to see its stories" % [shown.size(), groups.size()]
+		context_label.tooltip_text = context_label.text + "\nA line between two groups says that stories of the one lead to stories of the other; the number says how many ways."
+		help_label.visible = false
+		_show_played()
+		return
+	if _grouped:
+		_grouped = false
+		_clear_board()
+		card_keys.clear()
 	var more := maxi(0, shown.size() - MAX_CARDS)
 	if more > 0: shown = shown.slice(0, MAX_CARDS)
 	var keys: Array[String] = []
@@ -366,22 +414,7 @@ func refresh() -> void:
 			_build_flow()
 			_settle_cards.call_deferred()
 	else:
-		graph.clear_connections()
-		for child: Node in graph.get_children():
-			if child is GraphNode:
-				graph.remove_child(child)
-				child.queue_free()
-		graph_rows.clear()
-		graph_options.clear()
-		graph_play_links.clear()
-		graph_continuations.clear()
-		card_marks.clear()
-		destinations.clear()
-		flow_names.clear()
-		wires.clear()
-		_laid_out = false
-		flow = null
-		focus_card = StringName()
+		_clear_board()
 		_flow_drawn = with_flow
 		card_keys = keys
 		var y_offsets := [60.0, 60.0, 60.0]
@@ -415,6 +448,7 @@ func refresh() -> void:
 	var around := graph_rows.size() - (1 if with_flow else 0)
 	# What there is to see comes first: the line is cut where the buttons begin.
 	if with_flow: context_label.text = ("No other story leads here or follows" if around == 0 else "%d stor%s around it" % [around, "y" if around == 1 else "ies"]) + (" · this interaction only" if focus_only else "") + " · " + which
+	elif not of_group.is_empty(): context_label.text = "The stories of %s · %d cards · double-click one to open it" % [of_group, graph_rows.size()]
 	else: context_label.text += " · %d cards" % graph_rows.size()
 	if more > 0: context_label.text += " (%d more not drawn: choose a story to see its neighbours)" % more
 	if with_flow and flow != null and flow.folded > 0: context_label.text += " · a long story: %d blocks further in are only in the side editor" % flow.folded
@@ -422,6 +456,191 @@ func refresh() -> void:
 	help_label.visible = with_flow
 	_show_played()
 	Perf.stop("board: lines", timing)
+
+## Takes every card and line off the board.
+func _clear_board() -> void:
+	graph.clear_connections()
+	for child: Node in graph.get_children():
+		if child is GraphNode:
+			graph.remove_child(child)
+			child.queue_free()
+	graph_rows.clear()
+	graph_options.clear()
+	graph_play_links.clear()
+	graph_continuations.clear()
+	card_marks.clear()
+	destinations.clear()
+	flow_names.clear()
+	wires.clear()
+	_laid_out = false
+	flow = null
+	focus_card = StringName()
+
+## The board of all stories of a large pack: a card for each group, with a line
+## to each group it leads to. Drawn again only when the pack, the open groups
+## or the theme changed.
+func _draw_groups(stories: Array) -> void:
+	var open: Array = open_groups.keys()
+	open.sort()
+	var mark := "%d|%d|%s|%s" % [workspace.revision, stories.size(), str(EditorTheme.light), "|".join(open)]
+	if _grouped and mark == _groups_mark: return
+	_clear_board()
+	if not _grouped:
+		# Coming from a story: the groups are read from their first, at their own size.
+		graph.zoom = 1.0
+		graph.scroll_offset = Vector2.ZERO
+	_grouped = true
+	_groups_mark = mark
+	_flow_drawn = false
+	card_keys.clear()
+	groups = StoryGroups.build(workspace, stories)
+	for index in groups.size():
+		var card := GraphNode.new()
+		card.name = "group_%d" % index
+		_build_group(card, groups[index])
+		graph.add_child(card)
+	for index in groups.size():
+		var leads: Array = groups[index].leads
+		for at in mini(leads.size(), GROUP_LEADS): graph.connect_node(StringName("group_%d" % index), at, StringName("group_%d" % int(leads[at][0])), 0)
+	_place_groups()
+	graph.minimap_enabled = groups.size() > 8 and graph.size.x >= 640.0
+	_settle_cards.call_deferred()
+
+## A group's card: a button that opens it, its name and how many stories it
+## holds; a row with a dot for each group it leads to; open, its stories, each
+## a button that opens the story in a tab.
+func _build_group(card: GraphNode, group: Dictionary) -> void:
+	var open: bool = open_groups.has(group.key)
+	var rows: Array = group.rows
+	_strip(card)
+	card.custom_minimum_size.x = GROUP_WIDTH
+	var line := HBoxContainer.new()
+	line.custom_minimum_size.y = StoryFlow.HEAD - 2.0
+	line.add_theme_constant_override("separation", 4)
+	line.mouse_filter = Control.MOUSE_FILTER_PASS
+	var fold := Button.new()
+	fold.text = "▾" if open else "▸"
+	fold.theme_type_variation = "Ghost"
+	fold.custom_minimum_size.x = 26.0
+	fold.tooltip_text = "Fold the group." if open else "Show the stories of this group."
+	fold.pressed.connect(toggle_group.bind(str(group.key)))
+	line.add_child(fold)
+	var words := Label.new()
+	words.text = str(group.title)
+	words.clip_text = true
+	words.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	words.add_theme_font_size_override("font_size", 14)
+	words.mouse_filter = Control.MOUSE_FILTER_PASS
+	line.add_child(words)
+	var count := Label.new()
+	count.text = "%d" % rows.size()
+	count.theme_type_variation = "MutedLabel"
+	count.add_theme_font_size_override("font_size", 12)
+	count.mouse_filter = Control.MOUSE_FILTER_PASS
+	line.add_child(count)
+	var cards := Button.new()
+	cards.text = "▦"
+	cards.theme_type_variation = "Ghost"
+	cards.custom_minimum_size.x = 26.0
+	cards.tooltip_text = "Show this group's stories as cards, with the lines between them."
+	cards.pressed.connect(show_group.bind(str(group.key)))
+	line.add_child(cards)
+	var edge := Control.new()
+	edge.custom_minimum_size.x = 2.0
+	edge.mouse_filter = Control.MOUSE_FILTER_PASS
+	line.add_child(edge)
+	card.add_child(line)
+	card.set_slot(0, int(group.led) > 0, 0, EditorTheme.wire("in"), false, 0, Color.WHITE)
+	var leads: Array = group.leads
+	card.tooltip_text = "%s: %d stor%s, written in %s.%s\nDouble-click to %s." % [group.title, rows.size(), "y" if rows.size() == 1 else "ies", str(group.key).get_file(), "" if int(group.led) == 0 else "\n%d way%s lead into it from other groups." % [int(group.led), "" if int(group.led) == 1 else "s"], "fold it" if open else "see its stories"]
+	for at in mini(leads.size(), GROUP_LEADS):
+		var other: Dictionary = groups[int(leads[at][0])]
+		_way(card, "→ %s · %d" % [other.title, int(leads[at][1])], "%d way%s of its stories lead%s to stories of %s." % [int(leads[at][1]), "" if int(leads[at][1]) == 1 else "s", "s" if int(leads[at][1]) == 1 else "", other.title], false)
+		card.set_slot(at + 1, false, 0, Color.WHITE, true, 0, EditorTheme.wire("link"))
+	if leads.size() > GROUP_LEADS:
+		var others: PackedStringArray = []
+		for at in range(GROUP_LEADS, leads.size()): others.append("%s · %d" % [groups[int(leads[at][0])].title, int(leads[at][1])])
+		_way(card, "→ %d more group%s" % [others.size(), "" if others.size() == 1 else "s"], "It also leads to: " + ", ".join(others) + ".", true)
+	if open:
+		for at in mini(rows.size(), GROUP_ROWS):
+			var row: Dictionary = rows[at]
+			var story := Button.new()
+			story.text = Wording.icon(row.def.type) + " " + Wording.title(row)
+			story.theme_type_variation = "Ghost"
+			story.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			story.clip_text = true
+			story.add_theme_font_size_override("font_size", 13)
+			story.custom_minimum_size = Vector2(GROUP_WIDTH - 8.0, StoryFlow.ROW)
+			story.tooltip_text = Wording.title(row) + " (" + Wording.name(row.def.type) + ")\nClick to open it in a tab of its own."
+			story.pressed.connect(open_story.bind(row))
+			card.add_child(story)
+		if rows.size() > GROUP_ROWS: _way(card, "… and %d more" % (rows.size() - GROUP_ROWS), "A group lists its first %d stories. Find the others in the library on the left." % GROUP_ROWS, true)
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		var click := event as InputEventMouseButton
+		if click != null and click.pressed and click.double_click and click.button_index == MOUSE_BUTTON_LEFT: toggle_group(str(group.key)))
+
+## Shows one group's stories as cards with the lines between them, or the groups again ("").
+func show_group(key: String) -> void:
+	group_focus = key
+	show_everything = true
+	refresh()
+	if key.is_empty(): return
+	# Cards nobody placed yet are put in order, from left to right as the stories lead to each other;
+	# with no line between them they stay in the three columns they were dealt into.
+	var placed := false
+	for name: StringName in graph_rows:
+		if positions.has(_row_key(graph_rows[name])): placed = true
+	graph.zoom = 1.0
+	graph.scroll_offset = Vector2.ZERO
+	_tidy_settled = not placed and not graph.get_connection_list().is_empty()
+
+## Opens a folded group, folds an open one.
+func toggle_group(key: String) -> void:
+	if open_groups.has(key): open_groups.erase(key)
+	else: open_groups[key] = true
+	_save_layout()
+	refresh()
+
+## Stands the groups in columns: first those that lead to each other, from left
+## to right as they do; then the groups on their own, filling the board's width.
+func _place_groups() -> void:
+	var zoom := maxf(graph.zoom, 0.01)
+	var wide := graph.size.x / zoom if graph.size.x > 0.0 else 800.0
+	var high := graph.size.y / zoom if graph.size.y > 0.0 else 600.0
+	var x := 30.0
+	for column: Array in StoryGroups.columns(groups):
+		var y := 30.0
+		for index: int in column:
+			var card := graph.get_node_or_null(NodePath("group_%d" % index)) as GraphNode
+			if card == null: continue
+			var tall := _height(card)
+			if y > 30.0 and y + tall > GROUP_COLUMN:
+				x += GROUP_WIDTH + 70.0
+				y = 30.0
+			card.position_offset = Vector2(x, y)
+			y += tall + 12.0
+		x += GROUP_WIDTH + 70.0
+	var alone: Array = StoryGroups.alone(groups)
+	if alone.is_empty(): return
+	# As many columns as the board has room for, each about as tall as the others and no shorter than the board.
+	var fit := maxi(1, int((wide - x - 10.0) / (GROUP_WIDTH + 24.0)))
+	var total := 0.0
+	for index: int in alone:
+		var card := graph.get_node_or_null(NodePath("group_%d" % index)) as GraphNode
+		if card != null: total += _height(card) + 12.0
+	var limit := maxf(total / fit, high - 70.0)
+	var y := 30.0
+	for index: int in alone:
+		var card := graph.get_node_or_null(NodePath("group_%d" % index)) as GraphNode
+		if card == null: continue
+		var tall := _height(card)
+		if y > 30.0 and y + tall > 30.0 + limit:
+			x += GROUP_WIDTH + 24.0
+			y = 30.0
+		card.position_offset = Vector2(x, y)
+		y += tall + 12.0
 
 ## Puts a card's content in: beside a story in focus it is one line, with every
 ## story shown a summary with the dots its links start from.
@@ -1063,6 +1282,10 @@ func _settle_cards() -> void:
 	if graph == null or not graph.is_visible_in_tree(): return
 	_laid_out = true
 	if _flow_drawn and flow != null: _place_focus()
+	elif _grouped: _place_groups()
+	elif _tidy_settled:
+		_tidy_settled = false
+		tidy()
 
 ## The board comes into view: what was drawn while it was out of view is settled now.
 func _looked_at() -> void:
@@ -1113,9 +1336,14 @@ func _load_layout() -> void:
 	var config := ConfigFile.new()
 	if config.load(_layout_path()) != OK:
 		if story_tabs != null: story_tabs.restore([])
+		open_groups.clear()
 		return
 	var open: Variant = config.get_value("tabs", "open", [])
 	if story_tabs != null: story_tabs.restore(open if open is Array else [])
+	open_groups.clear()
+	var unfolded: Variant = config.get_value("groups", "open", [])
+	if unfolded is Array:
+		for key: Variant in unfolded: open_groups[str(key)] = true
 	for key: String in (config.get_section_keys("nodes") if config.has_section("nodes") else PackedStringArray()):
 		var value: Variant = config.get_value("nodes", key)
 		if value is Vector2:
@@ -1137,6 +1365,7 @@ func _save_layout() -> void:
 	for node_key: String in positions:
 		config.set_value("nodes", node_key, positions[node_key])
 	if story_tabs != null: config.set_value("tabs", "open", story_tabs.remembered())
+	if not open_groups.is_empty(): config.set_value("groups", "open", open_groups.keys())
 	if config.save(_layout_path()) != OK:
 		problem.emit("Could not save the story board layout.")
 

@@ -211,6 +211,47 @@ static func move_many(row: Dictionary, blocks: Array[Dictionary], before_line: i
 	if not error.is_empty(): row.doc.text = old
 	return error
 
+## Makes neighbouring blocks a story of their own: a scene written after this
+## content in the same file holds them, and where they stood the story plays
+## it and comes back. Blocks that lead on themselves ("-> …") can only be taken
+## from the end of the story: there the story goes on with the new one instead.
+static func make_story(row: Dictionary, blocks: Array[Dictionary], id: String, snapshot: String) -> String:
+	if not row.doc.writable: return "This pack is read-only."
+	if row.doc.text != snapshot: return "This story changed. Reopen it before editing."
+	if blocks.is_empty(): return "Choose a block first."
+	if id.is_empty(): return "Give the new story a name."
+	var ordered := blocks.duplicate()
+	ordered.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.line) < int(b.line))
+	var payload: Array[String] = []
+	for index in ordered.size():
+		var block: Dictionary = ordered[index]
+		if block.node.has("inline_field") or block.node.kind in ["branch", "outcome", "choices", "response"]: return "Choose whole blocks of text, actions, conditions or fights. A response stays where the player chooses it."
+		if index > 0 and (int(block.line) != int(ordered[index - 1].end_line) or str(block.indent) != str(ordered[0].indent)): return "Choose blocks that follow each other."
+		payload.append(source(row, block))
+	var body := "\n".join(payload).split("\n")
+	var leads := false
+	for line: String in body:
+		if line.strip_edges().begins_with("->"): leads = true
+	var lines := StoryGraph._lines(row.doc)
+	var span: Vector2i = row.doc.block_range(row.def)
+	var last: int = row.doc.line_at(maxi(span.y - 1, 0))
+	var first := int(ordered[0].line)
+	var after := int(ordered[-1].end_line)
+	if leads:
+		var follows: bool = row.def.type == "menu"
+		for index in range(after - 1, mini(last, lines.size())):
+			if not lines[index].strip_edges().is_empty(): follows = true
+		if follows: return "These blocks lead on to another story themselves, so the story cannot come back after them. Leave the line that leads on where it is, or take the last blocks of the story."
+	var ending := "\r" if lines.size() > 1 and lines[0].ends_with("\r") else ""
+	# The new story first: it stands below, so the lines above keep their numbers.
+	var scene: PackedStringArray = ["" + ending, "== scene " + id + ending]
+	for line: String in body: scene.append(line + ending)
+	for index in range(scene.size() - 1, -1, -1): lines.insert(mini(last, lines.size()), scene[index])
+	for index in range(after - 2, first - 2, -1): lines.remove_at(index)
+	lines.insert(first - 1, str(ordered[0].indent) + ("-> " if leads else "play ") + id + ending)
+	StoryGraph._save_lines(row.doc, lines)
+	return ""
+
 ## A fight action's use limits as tags: " [once a fight]", " [3 times a fight]", " [every 3 rounds]"; "" without.
 static func limit_tags(uses: int, every: int) -> String:
 	return (" [once a fight]" if uses == 1 else " [%d times a fight]" % uses if uses > 1 else "") + (" [every %d rounds]" % every if every > 1 else "")
