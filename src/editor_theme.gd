@@ -211,6 +211,7 @@ static func build() -> Theme:
 		theme.set_stylebox("tab_hovered", type, box("hover", "accent", 10, 5))
 		theme.set_stylebox("tab_disabled", type, box("surface", "", 10, 5))
 		theme.set_color("font_unselected_color", type, color("muted"))
+	theme.set_icon("close", "TabBar", mark('<path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" stroke="#%s" stroke-width="1.6" stroke-linecap="round"/>' % muted, 14))
 	for type in ["Tree", "ItemList"]:
 		theme.set_stylebox("selected", type, box("selected", "", 4))
 		theme.set_stylebox("selected_focus", type, box("selected", "accent", 4))

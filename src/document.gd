@@ -14,6 +14,8 @@ var text: String:
 		text = value
 		version += 1
 var version := 0
+## How often this document was written to its file: what was read from `original` holds until it changes.
+var saves := 0
 var writable: bool
 var existed_at_open: bool
 
@@ -324,6 +326,7 @@ func save() -> String:
 		# Nothing is left in it (the content it was made for was taken back): the file goes, and no empty one stays in the pack.
 		if exists_now and DirAccess.remove_absolute(path) != OK: return "Could not remove the emptied file: " + path
 		original = text
+		saves += 1
 		existed_at_open = false
 		_dirty_version = -1
 		return ""
@@ -346,6 +349,7 @@ func save() -> String:
 		DirAccess.remove_absolute(temporary)
 		return "Could not replace: " + path
 	original = text
+	saves += 1
 	existed_at_open = true
 	_dirty_version = -1
 	return ""

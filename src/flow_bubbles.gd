@@ -28,6 +28,13 @@ var mark: Dictionary = {}:
 		if value == mark: return
 		mark = value
 		queue_redraw()
+## Where the game went the last time it was played: {} for nowhere, or
+## {"wires": [[from, port, to]], "nodes": [names]}.
+var played: Dictionary = {}:
+	set(value):
+		if value == played: return
+		played = value
+		queue_redraw()
 var _mark := ""
 var _time := 0.0
 var _since := 0.0
@@ -156,6 +163,7 @@ func _covered(point: Vector2) -> bool:
 
 func _draw() -> void:
 	var zoom := graph.zoom if graph != null else 1.0
+	_draw_played(zoom)
 	_draw_mark()
 	var radius := clampf(4.8 * zoom, 3.6, 5.2)
 	var ring := Color(EditorTheme.color("well"), 0.9)
@@ -189,6 +197,17 @@ func _draw() -> void:
 					draw_circle(spot[0], size_now + 1.5, ring)
 					draw_circle(spot[0], size_now, colour)
 			distance += spacing
+
+## The way the game went: its lines drawn broad under the bubbles, the parts it played with a frame.
+func _draw_played(zoom: float) -> void:
+	if played.is_empty() or graph == null: return
+	var colour := EditorTheme.color("good")
+	for wire: Array in played.get("wires", []):
+		for line: Dictionary in lines:
+			if line.from == wire[0] and int(line.port) == int(wire[1]) and line.to == wire[2]: draw_polyline(line.points, Color(colour, 0.5), 9.0 * clampf(zoom, 0.6, 1.0), true)
+	for name: Variant in played.get("nodes", []):
+		var node := graph.get_node_or_null(NodePath(str(name))) as GraphNode
+		if node != null and node.visible: draw_rect(Rect2(node.position, node.size * zoom).grow(3.0), colour, false, 2.0)
 
 ## The line or the part's edge a drop would land on, in the colour of every insert mark.
 func _draw_mark() -> void:

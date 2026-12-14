@@ -154,7 +154,11 @@ The story reads from left to right. When it reaches the edge of the board it goe
 - Bubbles float along every line the way it leads. With **Reduce motion** in the settings the lines carry arrowheads instead.
 - Orange dots are ways you can lead elsewhere: drag one to another story's card (a response, the ending, a played story). Right-click a line to remove the link. Blue lines follow from the blocks themselves.
 - A very long story draws its first sixty parts and says how many blocks are further in.
-- **All stories** shows every story as a card, without a flow. **Focus only** leaves out the cards around the story. **Tidy up** puts everything back in its place after you moved it.
+- **The stories you open are tabs** above the board. A story opened from the library, from a line of the board or from a card gets a tab; click a tab to go back to that story. The × closes the tab (so do the wheel button and `Ctrl+W`), and right-click offers **Close the others** and **Close all**. Closing a tab closes nothing but the tab: the story and its changes stay in the pack. The editor remembers the open stories of a pack, and keeps at most twelve open: the one you looked at longest ago gives up its tab.
+- **A blue dot marks what is not saved:** on the tab of a story with changes, and on each node whose blocks changed since you saved. **Save** takes the dots away.
+- **All stories**, the first tab, shows every story as a card, without a flow. Click a card to see its blocks, double-click it to open the story in a tab of its own.
+- **After Play, the board shows where the game went:** the lines it took are drawn broad in green and the nodes it played have a green frame. **Last play** above the board hides it. It is shown until the file changes, since the game's lines are then no longer the ones on the board.
+- **Focus only** leaves out the cards around the story. **Tidy up** puts everything back in its place after you moved it.
 
 ## Stories as blocks
 
@@ -194,7 +198,7 @@ A place stands where the game's own layout puts it: north is up, places joined b
 
 **▶ Play** in the top bar starts the real game on your pack as it is now, unsaved changes included, in its own window: from a starting point of the game, at the selected place, or straight into the story you are working on (**▶ Try it** above the blocks does the same). The story plays for the sample player chosen in the preview: its sex, its body form, its level and the values set for it. The game uses its own saves and settings for this; your own saves and the other packs are not touched. A pack with problems is not started; the first problem is shown instead.
 
-**The way back.** While you play, the game notes the passages it shows. Open **▶ Play** again and it lists the last ones, the newest first; choose one and the editor opens its block, ready to change. With a whole game beside your pack, the game checks only your pack when it starts, so a try-out starts in seconds. Play uses the engine beside the editor; if you keep the engine in a folder of its own, choose that folder once in **Pack → Build the game** (**Another…**) and Play uses it too.
+**The way back.** While you play, the game notes the passages it shows. Open **▶ Play** again and it lists the last ones, the newest first; choose one and the editor opens its block, ready to change. Back in the editor, the board draws the way the game took through the story that is open (see the story board above). With a whole game beside your pack, the game checks only your pack when it starts, so a try-out starts in seconds. Play uses the engine beside the editor; if you keep the engine in a folder of its own, choose that folder once in **Pack → Build the game** (**Another…**) and Play uses it too.
 
 The game is taken from the engine checkout the editor was started with. A built editor uses the MAGE engine's program lying in the same folder as its own (`MAGE.exe`, `MAGE.x86_64`); an `editor.cfg` beside the editor can name another game program (`program=` under `[game]`).
 

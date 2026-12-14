@@ -33,7 +33,15 @@ var show_everything := false
 var focus_only := false
 signal context_changed(row: Dictionary)
 var shown_context := ""
-var scope_button: Button
+## The open stories, as tabs above the board.
+var story_tabs: StoryTabs
+## The try-out the window starts with Play: the board shows where the game went.
+var playtest: Playtest
+## What the game played last, the oldest first: [{path, line}].
+var _played: Array = []
+## Whether the way the game went is drawn (the toolbar's Last play).
+var show_played := true
+var played_button: CheckButton
 var context_label: Label
 var context_row: Dictionary = {}
 var picker_image: TextureRect
@@ -99,6 +107,14 @@ const LANES := 5
 const PART_LOOK := {"start": ["▶", "event"], "run": ["❝", "scene"], "actions": ["⚙", "values"], "if": ["◇", "form"], "choices": ["☰", "item"], "fight": ["⚔", "creature"], "end": ["■", "pack"], "stop": ["■", "pack"], "back": ["↩", "pack"], "more": ["⋯", "pack"], "story": ["↗", "quest"]}
 
 func _ready() -> void:
+	story_tabs = StoryTabs.new()
+	story_tabs.workspace = workspace
+	add_child(story_tabs)
+	story_tabs.story_chosen.connect(open_story)
+	story_tabs.all_chosen.connect(func() -> void:
+		show_everything = true
+		refresh())
+	story_tabs.list_changed.connect(_save_layout)
 	var toolbar := HFlowContainer.new()
 	add_child(toolbar)
 	context_label = Label.new()
@@ -114,17 +130,20 @@ func _ready() -> void:
 	toolbar.add_child(context_label)
 	var create := Button.new()
 	create.text = "+ Story"
-	create.tooltip_text = "Write a new story. It gets a card of its own, which other stories can lead to."
+	create.tooltip_text = "Write a new story. It gets a tab of its own, and other stories can lead to it."
 	create.pressed.connect(func() -> void: new_story_requested.emit())
-	toolbar.add_child(create)
-	scope_button = Button.new()
-	scope_button.text = "All stories"
-	scope_button.tooltip_text = "Every story as a card, without the flow of one of them."
-	scope_button.pressed.connect(func() -> void:
-		show_everything = not show_everything
-		scope_button.text = "One story" if show_everything else "All stories"
-		refresh())
-	toolbar.add_child(scope_button)
+	story_tabs.add_child(create)
+	played_button = CheckButton.new()
+	played_button.text = "Last play"
+	played_button.tooltip_text = "Where the game went the last time you pressed Play: the lines it took are drawn broad and the parts it played have a frame.\nIt is shown until this file changes: after that the game's lines are no longer these."
+	show_played = bool(EditorPrefs.read("authoring", "show_played", true))
+	played_button.button_pressed = show_played
+	played_button.visible = false
+	played_button.toggled.connect(func(enabled: bool) -> void:
+		show_played = enabled
+		EditorPrefs.write("authoring", "show_played", enabled)
+		_show_played())
+	toolbar.add_child(played_button)
 	var arrange := Button.new()
 	arrange.text = "Tidy up"
 	arrange.tooltip_text = "Put everything back in its place: the story from left to right, the stories around it beside it."
@@ -135,7 +154,7 @@ func _ready() -> void:
 	focused.tooltip_text = "Only this story, without the cards of the stories around it."
 	focused.toggled.connect(func(enabled: bool) -> void:
 		focus_only = enabled
-		scope_button.disabled = enabled
+		story_tabs.all_button.disabled = enabled
 		refresh())
 	toolbar.add_child(focused)
 	help_label = Label.new()
@@ -181,6 +200,7 @@ func _ready() -> void:
 
 func configure(value: PackWorkspace) -> void:
 	workspace = value
+	if story_tabs != null: story_tabs.workspace = value
 	# The board is built before it is given the pack: without this it took no drop at all.
 	if graph != null: graph.workspace = value
 
@@ -242,7 +262,12 @@ func refresh() -> void:
 	if workspace == null or graph == null:
 		return
 	var timing := Perf.start()
+	_load_layout()
 	context_row = _fresh_row(focused_script) if not focused_script.is_empty() else (_fresh_row(focused_definition) if not focused_definition.is_empty() else {})
+	if story_tabs != null:
+		story_tabs.refresh()
+		if show_everything or context_row.is_empty(): story_tabs.show_all()
+		else: story_tabs.show_story(context_row)
 	var which := "All loaded stories" if show_everything and not focus_only else ("Choose a story to start writing." if context_row.is_empty() else "%s › %s › %s" % [context_row.pack, EventTriggers.title_for(workspace, context_row.def.type, context_row.def.id), str(context_row.get("script_field", "Story")).capitalize()])
 	context_label.text = which
 	var visible_rows: Array = []
@@ -335,6 +360,8 @@ func refresh() -> void:
 			card_marks[name] = mark
 			card.reset_size.call_deferred()
 			if name == focus_card: redraw_flow = true
+		# Saving changes no block, but takes the dots off the parts that were changed.
+		if with_flow and not redraw_flow and _unsaved_mark() != _drawn_unsaved: redraw_flow = true
 		if redraw_flow:
 			_build_flow()
 			_settle_cards.call_deferred()
@@ -393,6 +420,7 @@ func refresh() -> void:
 	if with_flow and flow != null and flow.folded > 0: context_label.text += " · a long story: %d blocks further in are only in the side editor" % flow.folded
 	context_label.tooltip_text = context_label.text
 	help_label.visible = with_flow
+	_show_played()
 	Perf.stop("board: lines", timing)
 
 ## Puts a card's content in: beside a story in focus it is one line, with every
@@ -405,6 +433,9 @@ func _fill_card(card: GraphNode, row: Dictionary, index: int) -> void:
 	if not _flow_drawn:
 		_build_summary(card, row)
 		graph_options[card.name] = StoryGraph.choices(row)
+		if not card.has_meta("wired"):
+			card.set_meta("wired", true)
+			card.gui_input.connect(_card_input.bind(card.name))
 		return
 	graph_options[card.name] = []
 	graph_continuations[card.name] = false
@@ -418,10 +449,13 @@ func _fill_card(card: GraphNode, row: Dictionary, index: int) -> void:
 		_build_start(card, row)
 	else: _build_story_part(card, row)
 
-## A double-click on the story's own part opens everything about its content.
+## A double-click on the story's own part opens everything about its content;
+## on a card of the board of all stories it opens that story in its tab.
 func _card_input(event: InputEvent, name: StringName) -> void:
 	var click := event as InputEventMouseButton
-	if click != null and click.pressed and click.double_click and click.button_index == MOUSE_BUTTON_LEFT and name == focus_card and graph_rows.has(name): details_requested.emit(graph_rows[name])
+	if click == null or not click.pressed or not click.double_click or click.button_index != MOUSE_BUTTON_LEFT or not graph_rows.has(name): return
+	if not _flow_drawn: open_story(graph_rows[name])
+	elif name == focus_card: details_requested.emit(graph_rows[name])
 
 ## Makes a node of the board a part: no title bar, one line, a thin edge that
 ## turns to the accent when it is chosen and to red around a problem.
@@ -441,8 +475,9 @@ func _strip(card: GraphNode, wrong: bool = false, quiet: bool = false) -> void:
 	card.add_theme_stylebox_override("panel_selected", chosen)
 
 ## A part's own line: its sign on a band of its kind's colour, its words, how
-## many more blocks it holds and a mark when the check found a problem in it.
-func _head(card: GraphNode, look: String, text: String, tip: String, prose: bool = false, more: int = 0, wrong: bool = false) -> void:
+## many more blocks it holds, a dot while it has changes that are not saved and
+## a mark when the check found a problem in it.
+func _head(card: GraphNode, look: String, text: String, tip: String, prose: bool = false, more: int = 0, wrong: bool = false, unsaved: bool = false) -> void:
 	var line := HBoxContainer.new()
 	line.custom_minimum_size.y = StoryFlow.HEAD - 2.0
 	line.add_theme_constant_override("separation", 7)
@@ -478,6 +513,13 @@ func _head(card: GraphNode, look: String, text: String, tip: String, prose: bool
 		count.add_theme_font_size_override("font_size", 11)
 		count.mouse_filter = Control.MOUSE_FILTER_PASS
 		line.add_child(count)
+	if unsaved:
+		var dot := Label.new()
+		dot.text = "●"
+		dot.add_theme_font_size_override("font_size", 12)
+		dot.add_theme_color_override("font_color", EditorTheme.color("info"))
+		dot.mouse_filter = Control.MOUSE_FILTER_PASS
+		line.add_child(dot)
 	if wrong:
 		var mark := Label.new()
 		mark.text = "⚠"
@@ -534,9 +576,7 @@ func _build_start(card: GraphNode, row: Dictionary) -> void:
 		link.gui_input.connect(func(event: InputEvent) -> void:
 			var click := event as InputEventMouseButton
 			if click == null or click.pressed or click.button_index != MOUSE_BUTTON_LEFT: return
-			var from: Dictionary = leading[sentence]
-			if from.has("script_field"): focus_script(from, str(from.script_field))
-			else: focus_definition(from))
+			open_story(leading[sentence]))
 
 ## A story the one in focus leads to, as one line: a click opens it.
 func _build_story_part(card: GraphNode, row: Dictionary) -> void:
@@ -564,6 +604,7 @@ func _build_flow() -> void:
 	_laid_out = false
 	if focus_card.is_empty() or not graph_rows.has(focus_card): return
 	flow = _model if _model != null else StoryFlow.of(graph_rows[focus_card], workspace)
+	var unsaved := _unsaved_parts()
 	for item: Dictionary in flow.nodes:
 		var card := GraphNode.new()
 		card.name = str(item.name)
@@ -577,8 +618,9 @@ func _build_flow() -> void:
 		if not wrong.is_empty(): told.append("⚠ " + wrong)
 		for line: Dictionary in item.rows:
 			if told.size() < 8 and not line.get("muted", false): told.append(str(line.tip) if not str(line.get("tip", "")).is_empty() and item.kind == "run" else str(line.text))
+		if unsaved.has(str(item.name)): told.append("● Changed since the pack was saved.")
 		told.append("Double-click to change it; right-click for more.")
-		_head(card, look, str(said.text), "\n".join(told), said.prose, int(said.more), not wrong.is_empty())
+		_head(card, look, str(said.text), "\n".join(told), said.prose, int(said.more), not wrong.is_empty(), unsaved.has(str(item.name)))
 		var shown := flow.shown_rows(item)
 		var first := flow.port(str(item.name), 0)
 		var from_head: bool = not first.is_empty() and item.kind not in ["if", "choices", "fight"]
@@ -594,6 +636,36 @@ func _build_flow() -> void:
 		graph.add_child(card)
 		flow_names[card.name] = item
 	_drawn_problems = _problem_mark()
+	_drawn_unsaved = ",".join(unsaved.keys())
+
+## The parts with lines that changed since the pack was saved, by name: every
+## part of a story the saved file does not hold yet.
+func _unsaved_parts() -> Dictionary:
+	var out: Dictionary = {}
+	var row: Dictionary = graph_rows.get(focus_card, {})
+	if row.is_empty() or flow == null: return out
+	var changes := StoryChanges.of(row)
+	if not changes.changed: return out
+	if changes.fresh:
+		for item: Dictionary in flow.nodes:
+			if not (item.lines as Array).is_empty(): out[str(item.name)] = true
+		return out
+	for line: int in changes.lines:
+		var name := flow.node_at(line)
+		if name.is_empty():
+			# A line no part names (inside a response that is folded, a blank line): the part before it.
+			var before := -1
+			for item: Dictionary in flow.nodes:
+				for own: int in item.lines:
+					if own <= line and own > before:
+						before = own
+						name = str(item.name)
+		if not name.is_empty(): out[name] = true
+	return out
+
+var _drawn_unsaved := ""
+func _unsaved_mark() -> String:
+	return ",".join(_unsaved_parts().keys())
 
 ## The first problem the check found in the lines a part stands for, or "".
 func _part_problem(item: Dictionary) -> String:
@@ -651,6 +723,64 @@ func _ask_parts(what: String) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_DRAG_END and bubbles != null: bubbles.mark = {}
+	# Back from the game's window: what it played since is read.
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and graph != null and is_visible_in_tree(): read_played()
+
+## Reads what the game played last and draws its way through the story on the board.
+func read_played() -> void:
+	var fresh: Array = []
+	if playtest != null:
+		for passage: Dictionary in playtest.played(): fresh.push_front({"path": str(passage.path), "line": int(passage.line)})
+	if fresh == _played: return
+	_played = fresh
+	_show_played()
+
+## The way the game went through the story on the board: {wires, nodes}, or
+## nothing when it did not come here, or the file changed since.
+func played_way() -> Dictionary:
+	var row: Dictionary = graph_rows.get(focus_card, {})
+	if row.is_empty() or flow == null or not _flow_drawn or playtest == null or _played.is_empty(): return {}
+	var doc: PackDocument = row.doc
+	var first: int = row.def.line
+	var last := doc.line_at(maxi(doc.block_range(row.def).y - 1, 0))
+	# The parts in the order they were played, with "" where the game was elsewhere in between.
+	var went: Array[String] = []
+	for passage: Dictionary in _played:
+		var name := flow.node_at(int(passage.line)) if passage.path == doc.path and int(passage.line) >= first and int(passage.line) <= last else ""
+		if went.is_empty() or went[-1] != name: went.append(name)
+	if went.all(func(name: String) -> bool: return name.is_empty()) or not playtest.as_played(doc): return {}
+	var wires: Array = []
+	var nodes: Array = []
+	for index in went.size():
+		if went[index].is_empty(): continue
+		if went[index] not in nodes: nodes.append(went[index])
+		var from := went[index - 1] if index > 0 else ""
+		# The game came into the story here: by its start, unless what it played before is no longer known.
+		if from.is_empty() and index == 0 and not playtest.played_whole: continue
+		for wire: Array in _way_between("start" if from.is_empty() else from, went[index]):
+			if wire not in wires: wires.append(wire)
+	return {"wires": wires, "nodes": nodes}
+
+## The lines that lead from one part to another by the shortest way: [[from, port, to]], with the board's names.
+func _way_between(from: String, to: String) -> Array:
+	var came: Dictionary = {from: []}
+	var queue: Array[String] = [from]
+	while not queue.is_empty():
+		var at: String = queue.pop_front()
+		if (came[at] as Array).size() >= 8: continue
+		for link: Dictionary in flow.links:
+			if str(link.from) != at or not link.has("to") or came.has(str(link.to)): continue
+			var wire := [focus_card if at == "start" else StringName(at), int(link.port), StringName(str(link.to))]
+			came[str(link.to)] = (came[at] as Array) + [wire]
+			if str(link.to) == to: return came[to]
+			queue.append(str(link.to))
+	return []
+
+func _show_played() -> void:
+	if bubbles == null: return
+	var way := played_way()
+	played_button.visible = not way.is_empty()
+	bubbles.played = way if show_played else {}
 
 ## Asked while something is dragged over the board. A library entry can be
 ## dropped anywhere; a part from the list of parts only in a story that can be
@@ -881,9 +1011,7 @@ func _node_selected(node: Node) -> void:
 		await get_tree().process_frame
 	# A card that was dragged was moved, not chosen.
 	if not is_instance_valid(card) or not card.is_inside_tree() or card.position_offset != at or not graph_rows.has(card.name): return
-	var row: Dictionary = graph_rows[card.name]
-	if row.has("script_field"): focus_script(row, str(row.script_field))
-	else: focus_definition(row)
+	open_story(graph_rows[card.name])
 
 ## Draws the lines between the cards again.
 func _connect_cards() -> void:
@@ -984,8 +1112,11 @@ func _load_layout() -> void:
 	positions.clear()
 	var config := ConfigFile.new()
 	if config.load(_layout_path()) != OK:
+		if story_tabs != null: story_tabs.restore([])
 		return
-	for key: String in config.get_section_keys("nodes"):
+	var open: Variant = config.get_value("tabs", "open", [])
+	if story_tabs != null: story_tabs.restore(open if open is Array else [])
+	for key: String in (config.get_section_keys("nodes") if config.has_section("nodes") else PackedStringArray()):
 		var value: Variant = config.get_value("nodes", key)
 		if value is Vector2:
 			positions[key] = value
@@ -997,6 +1128,7 @@ func _moved(_from: Vector2, to: Vector2, key: String) -> void:
 	_save_layout()
 
 func _save_layout() -> void:
+	if workspace == null or workspace.target != layout_target: return
 	var folder := OS.get_user_data_dir().path_join("layouts")
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
 		problem.emit("Could not save the story board layout.")
@@ -1004,6 +1136,7 @@ func _save_layout() -> void:
 	var config := ConfigFile.new()
 	for node_key: String in positions:
 		config.set_value("nodes", node_key, positions[node_key])
+	if story_tabs != null: config.set_value("tabs", "open", story_tabs.remembered())
 	if config.save(_layout_path()) != OK:
 		problem.emit("Could not save the story board layout.")
 
@@ -1012,7 +1145,7 @@ func _save_layout() -> void:
 func _build_summary(card: GraphNode, row: Dictionary) -> void:
 	var d: FscParser.Definition = row.def
 	card.title = Wording.title(row) + (" · " + StoryEditor.story_name(row) if row.has("script_field") else "")
-	card.tooltip_text = "Select to see its blocks in the side editor. Drag a response's dot to another story to connect them."
+	card.tooltip_text = "Click to see its blocks in the side editor, double-click to open it in a tab of its own. Drag a response's dot to another story to connect them."
 	var top := HBoxContainer.new()
 	card.add_child(top)
 	var info := Label.new()
@@ -1155,11 +1288,15 @@ func focus_definition(row: Dictionary) -> void:
 	focused_definition = row.duplicate()
 	focused_id = str(row.def.id) if not row.is_empty() else ""
 	show_everything = false
-	if scope_button != null:
-		scope_button.text = "All stories"
 	if graph != null:
 		graph.scroll_offset = Vector2.ZERO
 		refresh()
+
+## Shows a story on the board, in its tab: a story of its own, or one of a content's stories.
+func open_story(row: Dictionary) -> void:
+	if row.is_empty(): return
+	if row.has("script_field"): focus_script(row, str(row.script_field))
+	else: focus_definition(row)
 
 func focus_script(row: Dictionary, field: String) -> void:
 	_load_layout()

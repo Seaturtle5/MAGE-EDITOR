@@ -903,6 +903,7 @@ func _fill_play_menu() -> void:
 		popup.add_item("Stop the game", 1000)
 	# The way back from the game: what it played last, each passage opening its block.
 	play_trace = playtest.played().slice(0, PLAYED_SHOWN)
+	if story_canvas != null: story_canvas.read_played()
 	if not play_trace.is_empty():
 		popup.add_separator()
 		popup.add_item("The game just played (choose one to open it):", 1002)
@@ -937,6 +938,8 @@ func _play(begin: Dictionary, play: String = "") -> void:
 	var preview := story_editor.preview
 	var sample := {"sex": ["female", "male", "herm", "neuter"][preview.sample.selected], "form": preview.sample_form, "level": preview.sample_level, "values": preview.overrides} if not play.is_empty() else {}
 	var error := playtest.run(workspace, begin, play, sample)
+	# The way the game went before is no longer the last one.
+	if story_canvas != null: story_canvas.read_played()
 	_refresh_diagnostics()
 	if not error.is_empty():
 		_show_error(error)
@@ -1974,6 +1977,7 @@ func _build_graph_tab() -> void:
 	story_canvas.name = "Story board"
 	tabs.add_child(story_canvas)
 	story_canvas.configure(workspace)
+	story_canvas.playtest = playtest
 	story_canvas.details_requested.connect(func(row: Dictionary) -> void:
 		if not _entries_ready(): return
 		selected = row
@@ -2479,6 +2483,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_K: _find_anything()
 			KEY_H: actions.find_and_replace()
 			KEY_S: _save_all()
+			KEY_W:
+				# Closes the tab of the story shown; the story stays in the pack.
+				if tabs.current_tab != 3 or story_canvas == null or not story_canvas.story_tabs.close_shown(): return
 			KEY_Z:
 				# Text controls retain their own draft undo until focus leaves.
 				var focus := get_viewport().gui_get_focus_owner()

@@ -11,6 +11,10 @@ var process := -1
 ## files is said of the working pack's here.
 var played_pack := ""
 var played_for := ""
+## Whether `played()` gave everything the game played, not only the last of it.
+var played_whole := true
+## What each file of the working pack held when the game was started: its path -> a mark of its text.
+var played_texts: Dictionary = {}
 
 static func engine_path() -> String:
 	return OS.get_environment("MAGE_ENGINE_PATH")
@@ -152,6 +156,10 @@ func arguments(workspace: PackWorkspace, begin: Dictionary, play: String = "", s
 	args.append_array(["--trace", trace_file()])
 	played_pack = working
 	played_for = workspace.target
+	played_texts.clear()
+	for path: String in workspace.documents:
+		var doc: PackDocument = workspace.documents[path]
+		if doc.writable: played_texts[path] = doc.text.hash()
 	return {"args": args, "packs": packs}
 
 ## Where the game writes which passages it played.
@@ -167,12 +175,18 @@ func played() -> Array:
 	var json := JSON.new()
 	if json.parse(FileAccess.get_file_as_string(path)) != OK or not json.data is Dictionary or not json.data.get("played") is Array: return []
 	var out: Array = []
+	played_whole = int(json.data.get("count", 0)) <= (json.data.played as Array).size()
 	for entry: Variant in json.data.played:
 		if not entry is Dictionary: continue
 		var file := str(entry.get("path", ""))
 		if not played_pack.is_empty() and file.begins_with(played_pack + "/"): file = played_for + file.substr(played_pack.length())
 		out.push_front({"story": str(entry.get("story", "")), "path": file, "line": int(entry.get("line", 0)), "text": str(entry.get("text", ""))})
 	return out
+
+## Whether a file is as the game read it: only then do the lines the game
+## played name the same lines here. A pack beside the working one cannot change.
+func as_played(doc: PackDocument) -> bool:
+	return not doc.writable or (played_texts.has(doc.path) and int(played_texts[doc.path]) == doc.text.hash())
 
 ## Starts the game. Returns an error text, or nothing when it started.
 func run(workspace: PackWorkspace, begin: Dictionary, play: String = "", sample: Dictionary = {}) -> String:
