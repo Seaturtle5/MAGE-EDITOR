@@ -41,6 +41,17 @@ var writing: WritingWindow
 var writer_text: TextEdit
 var writer_done: Callable
 var focus_line := -1
+## The side editor follows the board: with `part_only` it lists the blocks of the
+## part chosen there and nothing else. `part_line` is the first line of that part
+## (0: none is chosen, the whole story is listed); the part is found again in the
+## story's flow after every change.
+var part_only := true
+var part_line := 0
+var part_button: Button
+var whole_button: Button
+var _part: Dictionary = {}
+## The responses, answers and results of the part shown: they start folded, as on the board.
+var _part_folds: Dictionary = {}
 var drawn_revision := -1
 ## Blocks copied last, for displays without a system clipboard.
 static var clipboard := ""
@@ -61,6 +72,29 @@ func _ready() -> void:
 	try_button.pressed.connect(func() -> void:
 		if not row.is_empty(): try_requested.emit(row))
 	top.add_child(try_button)
+	var views := HBoxContainer.new()
+	views.add_theme_constant_override("separation", 4)
+	add_child(views)
+	part_only = EditorPrefs.read("authoring", "part_view", true)
+	var view_group := ButtonGroup.new()
+	part_button = Button.new()
+	part_button.text = "This part"
+	part_button.tooltip_text = "List only the blocks of the part chosen on the board. Choose a part there first."
+	whole_button = Button.new()
+	whole_button.text = "Whole story"
+	whole_button.tooltip_text = "List every block of the story, from its first line to its last."
+	for button: Button in [part_button, whole_button]:
+		button.toggle_mode = true
+		button.button_group = view_group
+		button.theme_type_variation = "StepButton"
+		views.add_child(button)
+	whole_button.button_pressed = true
+	part_button.disabled = true
+	part_button.pressed.connect(_set_part_only.bind(true))
+	whole_button.pressed.connect(_set_part_only.bind(false))
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	views.add_child(gap)
 	show_line = CheckButton.new()
 	show_line.text = "Show the line"
 	show_line.tooltip_text = "Show the line of the content format under each block."
@@ -68,7 +102,7 @@ func _ready() -> void:
 	show_line.toggled.connect(func(enabled: bool) -> void:
 		EditorPrefs.write("authoring", "show_line", enabled)
 		refresh())
-	top.add_child(show_line)
+	views.add_child(show_line)
 	var split := VSplitContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(split)
@@ -135,6 +169,7 @@ func show_story(value: PackWorkspace, selected: Dictionary) -> void:
 	if not same:
 		folded.clear()
 		selection.clear()
+		part_line = 0
 	workspace = value
 	row = selected
 	refresh()
@@ -223,6 +258,9 @@ func refresh() -> void:
 		row = current
 	try_button.visible = not row.is_empty() and Playtest.problem().is_empty() and not Playtest.story_id(row).is_empty()
 	if row.is_empty():
+		part_line = 0
+		_part = {}
+		_show_views()
 		heading.text = "Choose a story"
 		blocks.add_child(AuthoringLayout.label("Choose a story card on the board, or an entry in the library, to see its blocks here.", 15, true))
 		block_scroll.add_child(blocks)
@@ -239,23 +277,32 @@ func refresh() -> void:
 	elif entries.is_empty():
 		blocks.add_child(AuthoringLayout.label("Nothing happens here yet. Add the first block, or drop something from the library.", 14, true))
 	_drawn_path = str(row.doc.path) + "#" + str(row.def.id) + "#" + str(row.get("script_field", ""))
-	# At once: the blocks that were in view (or the first ones), and the one to focus.
-	if view == Vector2i.ZERO:
-		_eager_from = 0
-		_eager_to = int(entries[mini(entries.size(), 16) - 1].end_line) if not entries.is_empty() else 0
-	else:
-		_eager_from = view.x - 8
-		_eager_to = view.y + 16
-	if focus_line > 0:
-		_eager_from = mini(_eager_from, focus_line - 4)
-		_eager_to = maxi(_eager_to, focus_line + 12)
+	var shown := _find_part()
 	_eager_left = 48
-	_render("", blocks, "fight" in StoryBlocks.contexts(row))
+	if not shown.is_empty():
+		# A part is a few blocks: all of them are drawn at once.
+		_eager_from = 0
+		_eager_to = int(shown[-1].end_line) + 1
+		_render_part(shown, blocks)
+	else:
+		# At once: the blocks that were in view (or the first ones), and the one to focus.
+		if view == Vector2i.ZERO:
+			_eager_from = 0
+			_eager_to = int(entries[mini(entries.size(), 16) - 1].end_line) if not entries.is_empty() else 0
+		else:
+			_eager_from = view.x - 8
+			_eager_to = view.y + 16
+		if focus_line > 0:
+			_eager_from = mini(_eager_from, focus_line - 4)
+			_eager_to = maxi(_eager_to, focus_line + 12)
+		_render("", blocks, "fight" in StoryBlocks.contexts(row))
 	_eager_left = 0
 	block_scroll.add_child(blocks)
 	set_process(not waiting.is_empty())
 	block_scroll.set_deferred("scroll_vertical", scrolled)
-	preview.show_story(workspace, row)
+	var only: Array = []
+	for entry: Dictionary in shown: only.append(entry.node)
+	preview.show_story(workspace, row, only)
 	if check_timer != null and checked_revision != workspace.revision: check_timer.start()
 	if focus_line > 0: _focus_line.call_deferred(focus_line)
 
@@ -263,6 +310,102 @@ func _entry(key: String) -> Dictionary:
 	for entry: Dictionary in entries:
 		if entry.key == key: return entry
 	return {}
+
+# ------------------------------------------------------- the part in view
+
+## The part of the board's flow a line of the story belongs to, or {}.
+func _part_at(line: int) -> Dictionary:
+	if line <= 0 or row.is_empty(): return {}
+	var model := StoryFlow.of(row, workspace)
+	return model.node(model.node_at(line))
+
+## Takes the part a line belongs to as the chosen one. Returns whether that is another than before.
+func _note_part(line: int) -> bool:
+	var found := _part_at(line)
+	var first := int(found.line) if not found.is_empty() else 0
+	if first == part_line: return false
+	part_line = first
+	return true
+
+## Finds the chosen part again and returns the blocks to list for it: none when
+## the whole story is listed.
+func _find_part() -> Array[Dictionary]:
+	var shown: Array[Dictionary] = []
+	_part = {}
+	_part_folds.clear()
+	var found := _part_at(part_line)
+	if found.is_empty(): part_line = 0
+	elif part_only:
+		for key: String in found.keys:
+			var entry := _entry(key)
+			# A response is listed in its list of responses, as the board's part shows them together.
+			if not entry.is_empty() and entry.node.kind == "response": entry = _entry(str(entry.parent))
+			if not entry.is_empty() and not shown.any(func(other: Dictionary) -> bool: return is_same(other, entry)): shown.append(entry)
+		if not shown.is_empty(): _part = found
+	_show_views()
+	return shown
+
+## The two buttons say which view is listed: "This part" cannot be chosen before a part is.
+func _show_views() -> void:
+	if part_button == null: return
+	part_button.disabled = part_line == 0
+	part_button.set_pressed_no_signal(not _part.is_empty())
+	whole_button.set_pressed_no_signal(_part.is_empty())
+
+func _set_part_only(value: bool) -> void:
+	part_only = value
+	EditorPrefs.write("authoring", "part_view", value)
+	refresh()
+	# In the whole story the part's blocks are outlined and brought into view.
+	var found := _part_at(part_line)
+	if not found.is_empty(): select_blocks(found.keys)
+
+## Lists the blocks of one part: where it stands, its blocks, and a row to add after them.
+func _render_part(shown: Array[Dictionary], host: VBoxContainer) -> void:
+	var inside := _where(shown[0])
+	if not inside.is_empty():
+		var crumb := Label.new()
+		crumb.text = "Inside " + inside
+		crumb.tooltip_text = crumb.text + "\nWhere this part stands in the story. “Whole story” lists it with everything around it."
+		crumb.mouse_filter = Control.MOUSE_FILTER_PASS
+		crumb.clip_text = true
+		crumb.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		crumb.theme_type_variation = "MutedLabel"
+		crumb.add_theme_font_size_override("font_size", 13)
+		host.add_child(crumb)
+	var in_fight: bool = "fight" in StoryBlocks.contexts(row) or _inside_fight(_entry(str(shown[0].parent)))
+	for entry: Dictionary in shown:
+		for kid: Dictionary in StoryBlocks.children(entries, entry.key):
+			if kid.node.kind in ["response", "branch", "outcome"] and not StoryBlocks.children(entries, kid.key).is_empty(): _part_folds[kid.key] = true
+		_place(entry, host, in_fight)
+	var last: Dictionary = shown[-1]
+	var parent := _entry(str(last.parent))
+	var siblings := StoryBlocks.children(entries, str(last.parent))
+	var at_end: bool = not siblings.is_empty() and is_same(siblings[-1], last)
+	# What closes a story (its responses, the story it goes on with) stays last: nothing is added after it.
+	if at_end and last.node.kind in ["choices", "goto"] and not last.node.has("inline_field"): return
+	if at_end: _add_row(host, parent, in_fight)
+	else: _add_row(host, parent, in_fight, func() -> Dictionary: return StoryBlocks.after_spot(_unit(last)))
+
+## Where a block stands in the story, in words: the responses, answers and results it is inside of.
+func _where(entry: Dictionary) -> String:
+	var names: PackedStringArray = []
+	var at := _entry(str(entry.parent))
+	while not at.is_empty():
+		match str(at.node.kind):
+			"response": names.append("“" + str(at.node.label) + "”")
+			"branch":
+				var words: String = str(at.node.get("condition", ""))
+				names.append("Otherwise" if words.is_empty() else "If " + _lower(BlockCatalog.condition_sentence(words, workspace)))
+			"outcome": names.append(str(OUTCOMES.get(str(at.node.label), str(at.node.label).capitalize())))
+			"fight": names.append("Fight")
+		at = _entry(str(at.parent))
+	names.reverse()
+	return " › ".join(names)
+
+## Whether a block that holds others is folded: as its fold button was left, or as the view starts it.
+func _closed(key: String) -> bool:
+	return bool(folded.get(key, _part_folds.has(key)))
 
 func _siblings(entry: Dictionary) -> Array[Dictionary]:
 	return StoryBlocks.children(entries, str(entry.parent)).filter(func(other: Dictionary) -> bool: return other.node.kind not in ["choices", "branch", "outcome"] or other.node.kind == entry.node.kind)
@@ -546,7 +689,7 @@ func _container(entry: Dictionary, host: VBoxContainer, in_fight: bool) -> void:
 	var writable: bool = row.doc.writable
 	var body := _panel(entry, host, true)
 	var kids := StoryBlocks.children(entries, entry.key)
-	var closed: bool = folded.get(entry.key, false)
+	var closed := _closed(str(entry.key))
 	var icon: String = {"response": "›", "fight": "⚔", "outcome": "⚑"}.get(node.kind, "◇")
 	var bar := _bar(entry, body, icon)
 	var fold := _icon("▸" if closed else "▾", "Fold or unfold")
@@ -678,16 +821,16 @@ class AddButton extends Button:
 	func _drop_data(position: Vector2, data: Variant) -> void:
 		(get_parent() as AddHere)._drop_data(position, data)
 
-func _add_row(host: VBoxContainer, parent: Dictionary, in_fight: bool) -> void:
+func _add_row(host: VBoxContainer, parent: Dictionary, in_fight: bool, where: Callable = Callable()) -> void:
 	if not row.doc.writable: return
+	var spot: Callable = where if where.is_valid() else func() -> Dictionary: return StoryBlocks.end_spot(row, entries, parent)
 	var bar := AddHere.new()
 	bar.add_theme_constant_override("separation", 4)
 	bar.accepts = func(data: Dictionary) -> bool:
 		if data.get("mage_kind") == "block": return data.get("path") == row.doc.path and data.get("snapshot") == snapshot
 		return not DragPayload.resolve(workspace, data).is_empty()
-	bar.dropped.connect(func(data: Dictionary) -> void: _dropped(data, StoryBlocks.end_spot(row, entries, parent)))
+	bar.dropped.connect(func(data: Dictionary) -> void: _dropped(data, spot.call()))
 	host.add_child(bar)
-	var spot := func() -> Dictionary: return StoryBlocks.end_spot(row, entries, parent)
 	var text := _add_button("+ Text", "Add speech or narration here (Ctrl+Enter). Library entries can be dropped here.")
 	text.pressed.connect(func() -> void: _write({}, spot.call(), bar))
 	bar.add_child(text)
@@ -1136,6 +1279,8 @@ func _block_input(input: InputEvent, entry: Dictionary) -> void:
 		else: selection = [unit.key]
 		_show_selection()
 		panels[entry.key].grab_focus()
+		# In the whole story the block chosen names the part "This part" would list.
+		if _part.is_empty() and not selection.is_empty() and _note_part(int(_entry(selection[0]).get("line", 0))): _show_views()
 		blocks_chosen.emit(selection.duplicate())
 	elif input is InputEventKey and input.pressed and not input.echo:
 		var targets := _targets(entry)
@@ -1150,7 +1295,7 @@ func _block_input(input: InputEvent, entry: Dictionary) -> void:
 		elif input.keycode == KEY_ENTER and entry.node.kind == "effect": _edit_action(entry, _inside_fight(entry))
 		elif input.keycode == KEY_MENU or (input.shift_pressed and input.keycode == KEY_F10) or input.keycode == KEY_ENTER: _open_menu(entry, panels[entry.key])
 		elif input.keycode in [KEY_LEFT, KEY_RIGHT] and not StoryBlocks.children(entries, entry.key).is_empty():
-			if bool(folded.get(entry.key, false)) == (input.keycode == KEY_LEFT): return
+			if _closed(str(entry.key)) == (input.keycode == KEY_LEFT): return
 			folded[entry.key] = input.keycode == KEY_LEFT
 			focus_line = int(entry.line)
 			refresh()
@@ -1174,10 +1319,15 @@ func _show_selection() -> void:
 
 func _focus_line(line: int) -> void:
 	focus_line = -1
+	# The part the line belongs to is listed first: what is folded depends on it.
+	if _note_part(line):
+		if part_only: refresh()
+		else: _show_views()
 	var opened := false
 	for entry: Dictionary in entries:
-		if int(entry.line) <= line and line < int(entry.end_line) and folded.get(entry.key, false):
-			folded.erase(entry.key)
+		# What the view itself starts folded opens for a line inside it, not for its own line.
+		if int(entry.line) <= line and line < int(entry.end_line) and _closed(str(entry.key)) and (folded.get(entry.key, false) or line > int(entry.line)):
+			folded[entry.key] = false
 			opened = true
 	if opened: refresh()
 	complete()
@@ -1202,13 +1352,21 @@ func _reveal(control: Control) -> void:
 ## first into view; with no blocks (the story's own card) nothing is outlined
 ## and the story is shown from its start.
 func select_blocks(keys: Array) -> void:
+	var line := 0
+	for key: String in keys:
+		var chosen := _entry(key)
+		if not chosen.is_empty() and (line == 0 or int(chosen.line) < line): line = int(chosen.line)
+	# The part is listed first: what is folded depends on it.
+	if _note_part(line):
+		if part_only: refresh()
+		else: _show_views()
 	var opened := false
 	for key: String in keys:
 		var entry := _entry(key)
 		while not entry.is_empty() and not str(entry.parent).is_empty():
 			entry = _entry(str(entry.parent))
-			if folded.get(entry.get("key", ""), false):
-				folded.erase(entry.key)
+			if not entry.is_empty() and _closed(str(entry.key)):
+				folded[entry.key] = false
 				opened = true
 	if opened: refresh()
 	complete()

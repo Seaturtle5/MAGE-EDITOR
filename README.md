@@ -2,7 +2,7 @@
 
 The editor for games made with [MAGE](https://github.com/Seaturtle5/MAGE), the Modular Adventure Game Engine. You make a whole game here without learning the engine's content format: write stories, build what happens from plain sentences, draw the map, try the result in the real game, and build the finished game for Windows, Linux, macOS, Android and the web. The editor writes ordinary pack files and checks them with the game engine itself.
 
-![A story drawn as a flow: what starts it, its actions, a check with a way out for each answer; the chosen check is outlined in the blocks on the right](docs/images/board.png)
+![A story drawn as a flow from left to right: what starts it, its actions, a check with a way out for each answer; the chosen check is listed alone in the blocks on the right](docs/images/board.png)
 
 **It is young.** Every kind of content the engine runs can be made and changed here, and it has been tried on a game of sixty packs, but few authors have used it yet. It has been run on Linux; the Windows program is built on Linux and has not been tried by us on Windows. What is still missing is listed under [Not finished](#not-finished).
 
@@ -36,11 +36,11 @@ Home offers the things an author wants to make: talk to a character, something h
 
 ### See a story as a flow
 
-The story you open is drawn from the top down, in the same order as its blocks beside it: a card that says what starts it, then a node for each run of text and actions, a **Check** for each "only if" with a way out for every answer, **The player chooses** with a line for each response, fights, and where it ends. What follows a part stands under it; what a check's answer or a response leads to stands to its right, level with it. The lines run straight and turn at right angles, each in a lane of its own, and bubbles float along them the way they lead.
+The story you open is drawn from left to right, in the same order as its blocks: a part that names it and says what starts it, then a one-line node for each run of text and actions, a **Check** for each "only if" with a way out for every answer, **The player chooses** with a row for each response, fights, and where it ends. What follows a part stands to its right, and a long story goes on on the next line, as text does; what a check's answer or a response leads to stands beside it, one under the other. The lines run straight and turn at right angles, each in a lane of its own, and bubbles float along them the way they lead.
 
-Beside the story stand only the stories with a line to it: a story it leads to is a card where the line to it leaves, and the stories that lead to it are cards on its left. Click a card to open that story.
+Choose a node and the side editor lists its blocks alone, ready to change; **Whole story** lists every block again. A story this one leads to is a node where the line to it leaves, and the stories that lead here are named in the story's own part: click either to open that story.
 
-![A conversation: the player's responses, each leading to its reply, with the stories it leads to as cards](docs/images/conversation.png)
+![A conversation: the player's responses, each leading to its reply or to the story it goes on with](docs/images/conversation.png)
 
 ### Build what happens from sentences
 
@@ -134,14 +134,17 @@ Opening a story (from the library, from Home, from another story's card) draws i
 
 | Node | What it shows |
 |---|---|
-| ⚡ The story's own card | What starts it: an event's trigger, condition and how often it happens; "When the player talks to Wren" for a story inside other content; the stories that lead to it; or a warning that nothing leads there yet. **Details** opens its settings. |
-| 💬 Text, ⚙ Actions | A run of text and actions in order: the first lines, and how many more there are. |
-| ◇ Check | An "only if": one way out for each condition, and one for when none holds. |
-| ☰ The player chooses | The responses, each with its own way out. A ◈ marks a response that is only offered under a condition. |
-| ⚔ Fight | The creature, and a way out for each result that has its own part. |
-| ⏹ Ends here, ↩ Goes back | Where the story stops. From **Then go on with…** it can be sent on to another story. |
+| ▶ The story's own part | Its name, and under it what starts it: an event's trigger, condition and how often it happens; "When the player talks to Wren" for a story inside other content; a row for each story that leads to it (click one to open it); or a warning that nothing leads there yet. Double-click it for its **Details**. |
+| ❝ Text, ⚙ Actions | A run of text and actions in order, as one line: its first words, and "+3" for how many more blocks it holds. Rest the pointer on it to read them. |
+| ◇ Check | An "only if": a row with a way out for each condition, and one for when none holds. |
+| ☰ The player chooses | A row with a way out for each response. A ◈ marks a response that is only offered under a condition. |
+| ⚔ Fight | The creature, and a row with a way out for each result that has its own part. |
+| ■ Ends here, ↩ Goes back | Where the story stops. The ending's orange dot sends it on to another story. |
+| ↗ Another story | A story this one leads to. Click it to open that story. |
 
-- Click a node and the blocks it stands for are outlined in the side editor, with the same outline as the node, and brought into view. It works the other way too: choose a block and its node is outlined.
+The story reads from left to right. When it reaches the edge of the board it goes on on the next line, and the board breaks it again when you change the window's width. What a way out leads to stands to the right of its row.
+
+- Click a node and the side editor lists the blocks it stands for, and nothing else: **This part**. A line above them says where the part stands ("Inside “Ask about the knife”"), the responses, answers and results it holds start folded as on the board, and the row under them adds a block after the part. **Whole story** lists every block with the part's blocks outlined; the editor remembers which of the two you use. It works the other way too: choose a block and its node is outlined.
 - A node is worked on where it stands. Double-click it to change it: a text opens to write, an action or a check opens its window. Right-click it for the menu its blocks have. `Delete`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Ctrl+D` work on the chosen nodes as on blocks.
 - A library entry dropped on a node lands after that node's blocks.
 - A problem the check finds is marked on the node it is in, with ⚠ and a red edge; rest the pointer on it to read it.
@@ -281,7 +284,7 @@ Every drag has a menu or a key that does the same.
 - The roles and change texts of saved values cannot be changed.
 - In the writing window, variations and conditional words are written as marked text, not as panels; there is no spell check.
 - The map does not set a region's travel order or map grid; a door that leads into an area is set in the door's details. Exits that stories make in play are placed by the game's layout but not drawn as paths.
-- The board draws the flow of one story at a time. A new part is added in the side editor, not on the board, and the lines inside a story cannot be dragged.
+- The board draws the flow of one story at a time and lays it out by itself: a node you move goes back to its place when the story changes. A new part is added in the side editor, not on the board, and the lines inside a story cannot be dragged: they follow the order of the blocks.
 - With very many packs loaded (several thousand pieces of content), the preview under the blocks updates when you ask. A check of your own pack does not look again at the other packs' stories: a problem your change causes in another pack's story shows after **Check**.
 - A board of every story of a large game is not drawn: beyond 150 cards the board shows the first ones and says how many are left out.
 

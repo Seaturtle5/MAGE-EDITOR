@@ -7,6 +7,9 @@ signal rendered
 var last_entries: Array[Dictionary] = []
 var workspace: PackWorkspace
 var row: Dictionary = {}
+## The story lines of the part to preview alone, as the parser read them; empty for the whole story.
+var part: Array = []
+var title: Label
 var sample: OptionButton
 var output: VBoxContainer
 var seed_value := 1
@@ -23,7 +26,9 @@ var value_input: Control
 var settings_error: Label
 
 func _ready() -> void:
-	add_child(AuthoringLayout.label("PREVIEW AS A PLAYER", 14))
+	title = AuthoringLayout.label("PREVIEW AS A PLAYER", 14)
+	title.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(title)
 	var bar := HBoxContainer.new()
 	add_child(bar)
 	sample = OptionButton.new()
@@ -77,10 +82,14 @@ func _ready() -> void:
 	settings_dialog.confirmed.connect(_apply_settings)
 	add_child(settings_dialog)
 
-func show_story(value: PackWorkspace, selected: Dictionary) -> void:
+func show_story(value: PackWorkspace, selected: Dictionary, only: Array = []) -> void:
 	var changed_pack: bool = workspace == null or workspace.target != value.target
 	workspace = value
 	row = selected
+	part = only
+	if title != null:
+		title.text = "PREVIEW AS A PLAYER" if part.is_empty() else "PREVIEW OF THIS PART"
+		title.tooltip_text = "" if part.is_empty() else "What the sample player reads in the part chosen on the board. “Whole story” previews the story from its start."
 	if changed_pack:
 		var config := ConfigFile.new()
 		config.load(OS.get_user_data_dir().path_join("preview-samples.cfg"))
@@ -114,10 +123,15 @@ static func sample_game(db: ContentDB, preset: Dictionary, seed_number: int = 1)
 	game.take_output()
 	return game
 
-static func render_story(value: PackWorkspace, selected: Dictionary, preset: Dictionary = {}, seed_number: int = 1) -> Array[Dictionary]:
+static func render_story(value: PackWorkspace, selected: Dictionary, preset: Dictionary = {}, seed_number: int = 1, only: Array = []) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if selected.is_empty(): return result
 	var game := sample_game(value.preview_content(), preset, seed_number)
+	if not only.is_empty():
+		# One part of the story: its own lines, read as the sample player is at the story's start.
+		_render_nodes(only, game, result, 0)
+		game.dispose()
+		return result
 	var effective := selected.duplicate()
 	var definition := game.content.get_def(selected.def.type, selected.def.id)
 	if definition != null: effective.def = definition
@@ -183,7 +197,7 @@ func refresh() -> void:
 	for child: Node in output.get_children():
 		output.remove_child(child)
 		child.queue_free()
-	last_entries = render_story(workspace, row, preset(), seed_value)
+	last_entries = render_story(workspace, row, preset(), seed_value, part)
 	rendered.emit()
 	for entry: Dictionary in last_entries:
 		if entry.kind == "branch": continue

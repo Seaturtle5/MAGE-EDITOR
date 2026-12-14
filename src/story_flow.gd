@@ -1,24 +1,26 @@
 class_name StoryFlow
 extends RefCounted
-## One story as a flow, read from the top down: what starts it, runs of text
+## One story as a flow, read from left to right: what starts it, runs of text
 ## and actions, every check with a way out for each answer, the player's
 ## responses, fights, and where it ends or goes on. What follows a part stands
-## under it; what a check's answer or a response leads to stands to its right.
+## to its right; what the ways out of a part lead to stand to its right too, one
+## under the other, before whatever follows the part. The story's own line is
+## broken like a line of text when it reaches the board's width.
 ## The board draws this for the story in focus; nothing here changes a file.
 
 ## More nodes than this and the parts further in are folded into one node each.
 const MAX_NODES := 60
-## Lines of text and actions listed in one node before "more".
+## Lines of text and actions told of in a run's tooltip.
 const MAX_LINES := 5
-## From one column of the flow to the next, how wide a node is, and the room
-## under a node: the lines that meet above the next one turn there.
-const COLUMN := 290.0
-const WIDTH := 244.0
-const GAP := 30.0
-## A node's title and one of its rows, as they are reckoned with until the board
-## has measured them: what a way out leads to stands level with its row.
-const TITLE := 40.0
-const ROW := 27.0
+## How wide a part is, the room between a part and what follows it, the room
+## between two parts that stand under each other, and between two lines of the story.
+const WIDTH := 192.0
+const REACH := 36.0
+const GAP := 14.0
+const LINE_GAP := 34.0
+## A part's own line, and a row under it for one of its ways out.
+const HEAD := 30.0
+const ROW := 24.0
 const RUN := ["text", "effect", "show", "page_break", "play"]
 ## Letters of a line that are laid out; the rest is in its tooltip and in the side editor.
 const SHOWN := 90
@@ -33,20 +35,24 @@ const STARTS := {
 	"locked text": "When the player tries %s while it is locked", "going text": "When the player goes through %s",
 }
 
-## {name, kind, icon, title, line, keys, lines, rows, column, y, height}: column 0 is the story's
-## own, under its card, and y is counted from the first node's top; `keys` are the blocks
-## the node stands for (as StoryGraph.structure() names them) and `lines` the lines of the
-## file that are its own (a check's conditions, not what they hold); a row is {text, muted, tip, port}
+## {name, kind, icon, title, line, keys, lines, rows, x, y, height}: x and y are counted from
+## where the story's own part stands; `keys` are the blocks the node stands for (as
+## StoryGraph.structure() names them) and `lines` the lines of the file that are its own
+## (a check's conditions, not what they hold); a row is {text, muted, tip, port}
 ## where port is absent or says what its way out is: {kind: "next" | "response" | "continuation" | "play", ...}.
 var nodes: Array[Dictionary] = []
-## {from, port, to} between nodes and {from, port, story} to another story; from "start" is the story's own card.
+## {from, port, to} between nodes and {from, port, story} to another story; from "start" is the story's own part.
 var links: Array[Dictionary] = []
+## How far the flow reaches to the right and down, and how many lines the story's own line was broken into.
+var right := 0.0
 var bottom := 0.0
-var columns := 1
+var lines := 1
 var folded := 0
-## Where the card of a story this one leads to stands: {column, y} by story ID.
-## Only stories whose card's height `place()` was told have one.
+## Where the part of a story this one leads to stands: {x, y} by story ID.
+## Only stories whose part's height `place()` was told have one.
 var slots: Dictionary = {}
+## The width the story's own line is broken at.
+var wrap := 1100.0
 
 var _row: Dictionary
 var _workspace: PackWorkspace
@@ -60,6 +66,18 @@ var _items: Array = []
 var _end := ""
 var _slotted: Dictionary = {}
 var _heights: Dictionary = {}
+
+static var _kept: StoryFlow
+static var _kept_mark := ""
+
+## The flow of a story as the pack stands now: read once, for the board and the side editor alike.
+static func of(row: Dictionary, workspace: PackWorkspace) -> StoryFlow:
+	var d: FscParser.Definition = row.def
+	var mark := "%s|%s|%s|%s|%d|%s|%d|%d" % [row.doc.path, d.type, d.id, d.mode, row.get("ordinal", 0), row.get("script_field", ""), workspace.revision, workspace.get_instance_id()]
+	if _kept == null or mark != _kept_mark:
+		_kept = build(row, workspace)
+		_kept_mark = mark
+	return _kept
 
 static func build(row: Dictionary, workspace: PackWorkspace) -> StoryFlow:
 	var flow := StoryFlow.new()
@@ -84,74 +102,124 @@ static func build(row: Dictionary, workspace: PackWorkspace) -> StoryFlow:
 	flow.place()
 	return flow
 
-## Gives every node its place. `heights` holds what the board measured: a node's
-## drawn height by its name, how far down a line enters it ("in:" and its name)
-## and leaves it ("out:", its name, ":" and the way out), and the same for the
-## card of a story it leads to ("story:" and its ID, "in:story:" and its ID).
-## Without them it reckons with the heights worked out from the rows.
-func place(heights: Dictionary = {}) -> void:
+## Gives every node its place. `heights` holds what the board measured: a
+## node's drawn height by its name, the story's own part as "start", and the part
+## of a story it leads to as "story:" and its ID. Without them it reckons with
+## the heights worked out from the rows. `wide` is the width to break the story's line at.
+func place(heights: Dictionary = {}, wide: float = 0.0) -> void:
 	_heights = heights
+	if wide > 0.0: wrap = wide
 	slots.clear()
 	for entry: Dictionary in nodes:
 		if heights.has(entry.name): entry.height = float(heights[entry.name])
-	var result := _place(_items, 0, 0.0)
-	columns = maxi(1, int(result.columns))
-	bottom = float(result.bottom)
-	var end := node(_end)
-	if not end.is_empty():
-		end.column = 0
-		end.y = bottom + GAP if bottom > 0.0 else 0.0
-		bottom = float(end.y) + float(end.height)
+	var top: Array = _items.duplicate()
+	if not _end.is_empty(): top.append({"node": _end, "parts": [], "ways": []})
+	# The story's own part stands first; what follows is put beside it, line by line.
+	var x := WIDTH + REACH
+	var y := 0.0
+	var low := float(heights.get("start", HEAD))
+	right = WIDTH
+	lines = 1
+	for item: Dictionary in top:
+		var size := _measure(item)
+		if size == Vector2.ZERO: continue
+		if x > 0.0 and x + size.x > wrap:
+			x = 0.0
+			y = low + LINE_GAP
+			lines += 1
+		_put(item, x, y)
+		right = maxf(right, x + size.x)
+		low = maxf(low, y + size.y)
+		x += size.x + REACH
+	bottom = low
 
-## Lays `items` out under each other in `column` from `y` down; what a node's ways
-## out lead to goes one column further right, each part under the one before.
-func _place(items: Array, column: int, y: float) -> Dictionary:
-	var top := y
-	var wide := column
-	for item: Dictionary in items:
-		var height := 0.0
-		var entry: Dictionary = {}
-		if item.has("story"):
-			if not _heights.has("story:" + str(item.story)): continue
-			height = float(_heights["story:" + str(item.story)])
-			slots[str(item.story)] = {"column": column, "y": y}
-		else:
-			entry = node(str(item.node))
-			entry.column = column
+## How much room a part takes with everything its ways out lead to.
+func _measure(item: Dictionary) -> Vector2:
+	return _put(item, 0.0, 0.0, false)
+
+## Puts a part at a place and what its ways out lead to beside it, each under the
+## one before and level with its way out where there is room. Returns the room taken.
+func _put(item: Dictionary, x: float, y: float, keep: bool = true) -> Vector2:
+	var entry: Dictionary = {}
+	var height := 0.0
+	if item.has("story"):
+		if not _heights.has("story:" + str(item.story)): return Vector2.ZERO
+		height = float(_heights["story:" + str(item.story)])
+		if keep: slots[str(item.story)] = {"x": x, "y": y}
+	else:
+		entry = node(str(item.node))
+		height = float(entry.height)
+		if keep:
+			entry.x = x
 			entry.y = y
-			height = float(entry.height)
-		wide = maxi(wide, column + 1)
-		var low := y + height
-		var at := y
-		for index in (item.parts as Array).size():
-			var part: Array = item.parts[index]
-			# What a way out leads to stands level with it where there is room: the line to it runs straight.
-			var level := at
-			if not part.is_empty() and not entry.is_empty() and int(item.ways[index]) >= 0: level = maxf(at, y + _leaves(entry, int(item.ways[index])) - _enters(part[0]))
-			var inner := _place(part, column + 1, level)
-			wide = maxi(wide, int(inner.columns))
-			if float(inner.bottom) > level:
-				low = maxf(low, float(inner.bottom))
-				at = float(inner.bottom) + GAP
-		y = low + GAP
-	return {"bottom": y - GAP if y > top else top, "columns": wide}
+	var low := height
+	var at := 0.0
+	var inner := 0.0
+	for index in (item.parts as Array).size():
+		var part: Array = item.parts[index]
+		if part.is_empty(): continue
+		var level := at
+		if not entry.is_empty() and int(item.ways[index]) >= 0: level = maxf(at, _leaves(entry, int(item.ways[index])) - _enters(part[0]))
+		var size := _put_sequence(part, x + WIDTH + REACH, y + level, keep)
+		if size == Vector2.ZERO: continue
+		inner = maxf(inner, size.x)
+		low = maxf(low, level + size.y)
+		at = level + size.y + GAP
+	return Vector2(WIDTH + (REACH + inner if inner > 0.0 else 0.0), low)
+
+## Puts the parts of one way one after the other, from left to right.
+func _put_sequence(items: Array, x: float, y: float, keep: bool) -> Vector2:
+	var at := x
+	var tall := 0.0
+	for item: Dictionary in items:
+		var size := _put(item, at, y, keep)
+		if size == Vector2.ZERO: continue
+		tall = maxf(tall, size.y)
+		at += size.x + REACH
+	return Vector2(at - REACH - x, tall) if at > x else Vector2.ZERO
+
+## The rows drawn under a part's own line, as places in its `rows`: every way
+## out of a check, a list of responses or a fight; of any other part the ways
+## after the first, which leaves from the part's own line.
+func shown_rows(entry: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	var rows: Array = entry.rows
+	var first := true
+	for index in rows.size():
+		var line: Dictionary = rows[index]
+		if entry.kind in ["if", "choices", "fight"]:
+			if line.has("port") or (line.get("muted", false) and entry.kind == "choices") or (entry.kind == "fight" and index == 0): out.append(index)
+		elif line.has("port"):
+			if not first: out.append(index)
+			first = false
+	return out
+
+## What a part says on its own line: {text, prose, more}, where `more` counts the blocks it holds beyond the one named.
+func head(entry: Dictionary) -> Dictionary:
+	match str(entry.kind):
+		"run":
+			for line: Dictionary in entry.rows:
+				if line.get("muted", false) or line.get("port", {}).get("kind", "") == "play": continue
+				return {"text": str(line.text), "prose": line.get("prose", false), "more": (entry.keys as Array).size() - 1}
+			return {"text": "Plays a story" if (entry.keys as Array).size() == 1 else "Plays stories", "prose": false, "more": 0}
+		"end": return {"text": "Back to the responses" if _is_menu else "The story is over", "prose": false, "more": 0}
+	return {"text": str(entry.title), "prose": false, "more": 0}
 
 ## How far under a node's top the line of one of its ways out leaves it.
 func _leaves(entry: Dictionary, way: int) -> float:
-	var measured := "out:%s:%d" % [entry.name, way]
-	if _heights.has(measured): return float(_heights[measured])
-	var at := 0
 	var seen := 0
-	for line: Dictionary in entry.rows:
-		if line.has("port"):
-			if seen == way: break
-			seen += 1
-		at += 1
-	return TITLE + at * ROW + ROW * 0.5
+	var shown := shown_rows(entry)
+	for index in (entry.rows as Array).size():
+		if not entry.rows[index].has("port"): continue
+		if seen == way:
+			var at := shown.find(index)
+			return HEAD * 0.5 if at < 0 else HEAD + at * ROW + ROW * 0.5
+		seen += 1
+	return HEAD * 0.5
 
-## How far under its top a line enters a node, or the card of a story, from the side.
-func _enters(item: Dictionary) -> float:
-	return float(_heights.get("in:story:" + str(item.story) if item.has("story") else "in:" + str(item.node), TITLE + ROW * 0.5))
+## How far under its top a line enters a part.
+func _enters(_item: Dictionary) -> float:
+	return HEAD * 0.5
 
 ## The place kept for the card of a story the flow leads to: the first way to it has one.
 func _slot(story: String) -> Array:
@@ -171,6 +239,12 @@ func port(name: String, index: int) -> Dictionary:
 		at += 1
 	return {}
 
+## The node a line of the file belongs to, or "".
+func node_at(line: int) -> String:
+	for entry: Dictionary in nodes:
+		if line in entry.lines: return entry.name
+	return ""
+
 ## The node that stands for a block, or "" (a block further in than the board draws has none).
 func node_of(key: String) -> String:
 	for entry: Dictionary in nodes:
@@ -185,16 +259,14 @@ func targets() -> Array:
 	return out
 
 func _node(kind: String, icon: String, title: String, line: int) -> Dictionary:
-	var entry := {"name": "flow_%d" % nodes.size(), "kind": kind, "icon": icon, "title": title, "line": line, "keys": [], "lines": [], "rows": [], "column": 0, "y": 0.0, "height": 0.0}
+	var entry := {"name": "flow_%d" % nodes.size(), "kind": kind, "icon": icon, "title": title, "line": line, "keys": [], "lines": [], "rows": [], "x": 0.0, "y": 0.0, "height": 0.0}
 	nodes.append(entry)
 	_by_name[entry.name] = entry
 	return entry
 
-## How tall a node is drawn, until the board has measured it: a line of text takes two rows of words, the rest one.
+## How tall a node is drawn: its own line, and a row for each way out shown under it.
 func _size(entry: Dictionary) -> void:
-	var height := 46.0
-	for line: Dictionary in entry.rows: height += 46.0 if line.get("prose", false) else ROW
-	entry.height = maxf(height, 73.0)
+	entry.height = HEAD + ROW * shown_rows(entry).size()
 
 ## The output port a row of a node is.
 func _port_index(entry: Dictionary, row_index: int) -> int:
@@ -402,16 +474,26 @@ static func starts(row: Dictionary, workspace: PackWorkspace) -> Array[String]:
 		out.append(VisualDetails.MOMENT_WORDS.get(moment, "At the moment: " + moment) if not moment.is_empty() else "No moment chosen yet")
 		return out
 	if d.type in ["scene", "menu", "text"] and not row.has("script_field"):
-		var seen: Dictionary = {}
-		for link: Dictionary in workspace.links_touching(d.id):
-			if link.target != d.id or link.from.def.id == d.id: continue
-			var from := Wording.title(link.from) + (" · " + StoryEditor.story_name(link.from) if link.from.has("script_field") else "")
-			if seen.has(from): continue
-			seen[from] = true
-			if seen.size() <= 3: out.append("After " + from)
+		var seen := leads(row, workspace)
+		for index in mini(seen.size(), 3): out.append(str(seen[index].text))
 		if seen.size() > 3: out.append("and %d more stories" % (seen.size() - 3))
 		if out.is_empty(): out.append("⚠ Nothing leads here yet" if not workspace.is_used(d.id) else "Used by other content")
 		return out
 	if STARTS.has(key): out.append(str(STARTS[key]) % owner)
 	else: out.append("%s of %s" % [StoryEditor.story_name(row), owner])
+	return out
+
+## The stories that lead to a story, each once: {text, row}, where the text is
+## the sentence `starts()` says of it and the row what to open to see it.
+static func leads(row: Dictionary, workspace: PackWorkspace) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var d: FscParser.Definition = row.def
+	if d.type not in ["scene", "menu", "text"] or row.has("script_field"): return out
+	var seen: Dictionary = {}
+	for link: Dictionary in workspace.links_touching(d.id):
+		if link.target != d.id or link.from.def.id == d.id: continue
+		var from := Wording.title(link.from) + (" · " + StoryEditor.story_name(link.from) if link.from.has("script_field") else "")
+		if seen.has(from): continue
+		seen[from] = true
+		out.append({"text": "After " + from, "row": link.from})
 	return out
