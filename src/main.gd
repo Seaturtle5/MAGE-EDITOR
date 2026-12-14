@@ -534,8 +534,10 @@ func _build_ui() -> void:
 	var values_box := VBoxContainer.new()
 	values_box.name = "Values"
 	side_tabs.add_child(values_box)
-	values_box.add_child(_label("COUNTERS, THINGS TO REMEMBER AND STAGES", 13))
-	values_box.add_child(_label("What the game remembers. Conditions check these; actions change them.", 12))
+	# Both wrap: unwrapped they made the lists wider than a small window has room for.
+	for words: Label in [_label("COUNTERS, THINGS TO REMEMBER AND STAGES", 13), _label("What the game remembers. Conditions check these; actions change them.", 12)]:
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		values_box.add_child(words)
 	values_search = LineEdit.new()
 	values_search.placeholder_text = "Search saved values…"
 	values_search.text_changed.connect(func(_text: String) -> void: _refresh_values())

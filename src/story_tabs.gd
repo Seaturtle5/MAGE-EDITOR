@@ -28,8 +28,15 @@ var _dot_light := false
 ## The tab that is shown, or -1 with all stories.
 var _shown := -1
 
+## The most a tab's name takes, and what it takes when the board is narrow (the lists
+## open in a small window): the row never asks for more width than the board has.
+const TAB_WIDE := 170
+const TAB_NARROW := 110
+const NARROW := 420.0
+
 func _ready() -> void:
 	add_theme_constant_override("separation", 4)
+	resized.connect(_fit)
 	all_button = Button.new()
 	all_button.text = "All stories"
 	all_button.toggle_mode = true
@@ -43,7 +50,7 @@ func _ready() -> void:
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.clip_tabs = true
 	bar.scrolling_enabled = true
-	bar.max_tab_width = 170
+	bar.max_tab_width = TAB_WIDE
 	bar.deselect_enabled = true
 	bar.select_with_rmb = false
 	bar.drag_to_rearrange_enabled = true
@@ -61,6 +68,10 @@ func _ready() -> void:
 	menu.add_item("Close all", 2)
 	menu.id_pressed.connect(_menu_chosen)
 	add_child(menu)
+
+func _fit() -> void:
+	var most := TAB_WIDE if size.x >= NARROW else TAB_NARROW
+	if bar.max_tab_width != most: bar.max_tab_width = most
 
 ## What says which story a tab is: where it is written and what it is called there.
 static func key_of(entry: Dictionary) -> String:
