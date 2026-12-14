@@ -141,7 +141,10 @@ Opening a story (from the library, from Home, from another story's card) draws i
 | ⚔ Fight | The creature, and a way out for each result that has its own part. |
 | ⏹ Ends here, ↩ Goes back | Where the story stops. From **Then go on with…** it can be sent on to another story. |
 
-- Click a node and the blocks it stands for are outlined in the side editor, with the same outline as the node, and brought into view; there they are changed. It works the other way too: choose a block and its node is outlined.
+- Click a node and the blocks it stands for are outlined in the side editor, with the same outline as the node, and brought into view. It works the other way too: choose a block and its node is outlined.
+- A node is worked on where it stands. Double-click it to change it: a text opens to write, an action or a check opens its window. Right-click it for the menu its blocks have. `Delete`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V` and `Ctrl+D` work on the chosen nodes as on blocks.
+- A library entry dropped on a node lands after that node's blocks.
+- A problem the check finds is marked on the node it is in, with ⚠ and a red edge; rest the pointer on it to read it.
 - Bubbles float along every line the way it leads. With **Reduce motion** in the settings the lines carry arrowheads instead.
 - Orange dots are ways you can lead elsewhere: drag one to another story's card (a response, the ending, a played story). Right-click a line to remove the link. Blue lines follow from the blocks themselves.
 - A very long story draws its first sixty parts and says how many blocks are further in.
@@ -278,7 +281,7 @@ Every drag has a menu or a key that does the same.
 - The roles and change texts of saved values cannot be changed.
 - In the writing window, variations and conditional words are written as marked text, not as panels; there is no spell check.
 - The map does not set a region's travel order or map grid; a door that leads into an area is set in the door's details. Exits that stories make in play are placed by the game's layout but not drawn as paths.
-- The board draws the flow of one story at a time; a part of the flow is changed in the side editor, not on the board.
+- The board draws the flow of one story at a time. A new part is added in the side editor, not on the board, and the lines inside a story cannot be dragged.
 - With very many packs loaded (several thousand pieces of content), the preview under the blocks updates when you ask. A check of your own pack does not look again at the other packs' stories: a problem your change causes in another pack's story shows after **Check**.
 - A board of every story of a large game is not drawn: beyond 150 cards the board shows the first ones and says how many are left out.
 

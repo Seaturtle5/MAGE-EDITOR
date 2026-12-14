@@ -10,6 +10,9 @@ signal next_story_requested(row: Dictionary, option: Dictionary)
 ## A part of the flow was chosen: the side editor outlines the blocks it stands
 ## for (`keys`, none for the story's own card) and shows the first, on `line`.
 signal block_requested(line: int, keys: Array)
+## A part of the flow is to be worked on as its blocks are in the side editor:
+## "open" (change it), "menu", "remove", "copy", "cut", "paste" or "duplicate".
+signal part_requested(what: String, keys: Array)
 
 var workspace: PackWorkspace
 var graph: GraphEdit
@@ -24,8 +27,6 @@ var focused_definition: Dictionary = {}
 var focused_id := ""
 var show_everything := false
 var focus_only := false
-## Cards with their own writing controls, as before the side editor. Off: summary cards.
-var detailed_cards := false
 signal context_changed(row: Dictionary)
 var shown_context := ""
 var scope_button: Button
@@ -51,11 +52,6 @@ var picker_original := ""
 var picker_action: Dictionary = {}
 var picker_branch: Dictionary = {}
 var picker_passage: Dictionary = {}
-var remove_kind := "response"
-var remove_action: Dictionary = {}
-var remove_dialog: ConfirmationDialog
-var remove_row: Dictionary = {}
-var remove_option: Dictionary = {}
 var writing_window: WritingWindow
 var writing_text: TextEdit
 var writing_count: Label
@@ -144,8 +140,8 @@ func _ready() -> void:
 		refresh())
 	toolbar.add_child(focused)
 	help_label = Label.new()
-	help_label.text = "Read it from the top down. A check's answers and the player's responses lead to the right. Click a part to find its blocks; click another story's card to open it."
-	help_label.tooltip_text = help_label.text + "\nOrange dots are ways you can lead elsewhere: drag one to another story's card. Right-click a line to remove its link. Blue lines follow from the blocks themselves."
+	help_label.text = "Double-click a part to change it, right-click it for more. Drop library entries on a part. Click another story's card to open it."
+	help_label.tooltip_text = help_label.text + "\nRead it from the top down: a check's answers and the player's responses lead to the right. Delete, Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+D work on the chosen parts as on blocks.\nOrange dots are ways you can lead elsewhere: drag one to another story's card. Right-click a line to remove its link. Blue lines follow from the blocks themselves."
 	help_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	help_label.theme_type_variation = "MutedLabel"
 	help_label.add_theme_font_size_override("font_size", 12)
@@ -164,6 +160,12 @@ func _ready() -> void:
 	graph.connection_request.connect(_connect_response)
 	graph.disconnection_request.connect(_disconnect_response)
 	graph.node_selected.connect(_node_selected)
+	# The keys of the board work on the chosen parts as they do on blocks.
+	graph.delete_nodes_request.connect(func(_names: Array) -> void: _ask_parts("remove"))
+	graph.copy_nodes_request.connect(func() -> void: _ask_parts("copy"))
+	graph.cut_nodes_request.connect(func() -> void: _ask_parts("cut"))
+	graph.paste_nodes_request.connect(func() -> void: _ask_parts("paste"))
+	graph.duplicate_nodes_request.connect(func() -> void: _ask_parts("duplicate"))
 	add_child(graph)
 	bubbles = FlowBubbles.new()
 	bubbles.graph = graph
@@ -171,12 +173,6 @@ func _ready() -> void:
 	graph.add_child(bubbles)
 	_build_picker()
 	_build_long_writer()
-	remove_dialog = ConfirmationDialog.new()
-	remove_dialog.title = "Remove response"
-	remove_dialog.dialog_text = "Remove this response and its story actions? Comments and attribution will be kept."
-	remove_dialog.ok_button_text = "Remove response"
-	remove_dialog.confirmed.connect(_remove_response)
-	add_child(remove_dialog)
 
 func configure(value: PackWorkspace) -> void:
 	workspace = value
@@ -231,7 +227,7 @@ var destinations: Dictionary = {}
 ## What a card shows, as text: a card is drawn again only when this changes.
 func _card_mark(row: Dictionary) -> String:
 	var d: FscParser.Definition = row.def
-	var mark: String = str(row.sort) + "|" + str(row.get("script_field", "")) + "|" + str(str(row.doc.block(d)).hash()) + "|" + str(detailed_cards) + "|" + str(EditorTheme.light)
+	var mark: String = str(row.sort) + "|" + str(row.get("script_field", "")) + "|" + str(str(row.doc.block(d)).hash()) + "|" + str(EditorTheme.light)
 	if row.doc.writable and d.type in ["scene", "menu"]: mark += "|" + str(workspace.is_used(d.id))
 	return mark
 
@@ -363,7 +359,7 @@ func refresh() -> void:
 			var row: Dictionary = shown[index]
 			var card := GraphNode.new()
 			card.name = "story_" + str(index)
-			card.custom_minimum_size.x = 300.0 if detailed_cards else (StoryFlow.WIDTH if with_flow else 270.0)
+			card.custom_minimum_size.x = StoryFlow.WIDTH if with_flow else 270.0
 			var column := index % 3
 			card.position_offset = positions.get(keys[index], Vector2(45 + column * 380, y_offsets[column]))
 			card.dragged.connect(_moved.bind(keys[index]))
@@ -402,7 +398,7 @@ func _fill_card(card: GraphNode, row: Dictionary, index: int) -> void:
 	card.title = d.id + (" · " + str(row.script_field).capitalize() if row.has("script_field") else "") + (" · " + d.mode if d.mode != "define" else "")
 	if d.type in ["scene", "menu"] and not row.has("script_field") and (not destinations.has(d.id) or d.mode == "define"):
 		destinations[d.id] = card.name
-	if _flow_drawn and index == 0 and not detailed_cards:
+	if _flow_drawn and index == 0:
 		# The story in focus: its card says what starts it, and its flow follows.
 		focus_card = card.name
 		_build_start(card, row)
@@ -410,15 +406,15 @@ func _fill_card(card: GraphNode, row: Dictionary, index: int) -> void:
 		graph_continuations[card.name] = false
 		graph_play_links[card.name] = []
 		return
-	_build_card(card, row)
+	_build_summary(card, row)
 	graph_options[card.name] = StoryGraph.choices(row)
 
 ## The colour of a kind of node, on its title bar.
-func _tint(card: GraphNode, kind: String) -> void:
+func _tint(card: GraphNode, kind: String, wrong: bool = false) -> void:
 	var colour := EditorTheme.category_color(FLOW_TINTS.get(kind, "pack"))
 	for state: String in ["titlebar", "titlebar_selected"]:
-		var bar := EditorTheme.box("raised", "accent" if state == "titlebar_selected" else "", 10)
-		if state == "titlebar_selected": bar.set_border_width_all(2)
+		var bar := EditorTheme.box("raised", "accent" if state == "titlebar_selected" else ("bad" if wrong else ""), 10)
+		if state == "titlebar_selected" or wrong: bar.set_border_width_all(2)
 		bar.bg_color = EditorTheme.color("raised").lerp(colour, 0.3 if not EditorTheme.light else 0.22)
 		card.add_theme_stylebox_override(state, bar)
 
@@ -501,9 +497,12 @@ func _build_flow() -> void:
 		card.name = str(item.name)
 		card.title = str(item.icon) + " " + str(item.title)
 		card.custom_minimum_size.x = StoryFlow.WIDTH
-		card.tooltip_text = "Click to find this in the blocks on the right."
+		var wrong := _part_problem(item)
+		card.tooltip_text = "Double-click to change it; right-click for more." if wrong.is_empty() else "⚠ " + wrong
+		if not wrong.is_empty(): card.title = "⚠ " + card.title
 		_fit_title(card)
-		_tint(card, str(item.kind))
+		_tint(card, str(item.kind), not wrong.is_empty())
+		card.gui_input.connect(_part_input.bind(card.name))
 		var rows: Array = item.rows
 		var ports: Array = []
 		for index in rows.size():
@@ -516,6 +515,66 @@ func _build_flow() -> void:
 		graph.add_child(card)
 		flow_names[card.name] = item
 		flow_ports[card.name] = ports
+	_drawn_problems = _problem_mark()
+
+## The first problem the check found in the lines a part stands for, or "".
+func _part_problem(item: Dictionary) -> String:
+	var row: Dictionary = graph_rows.get(focus_card, {})
+	if row.is_empty(): return ""
+	for line: int in item.get("lines", []):
+		for diagnostic: Dictionary in workspace.problems_at(row.doc.path, line):
+			if diagnostic.severity == "error": return str(diagnostic.message)
+	return ""
+
+var _drawn_problems := ""
+
+## The problems of the parts on the board, as text: they are drawn again only when it changes.
+func _problem_mark() -> String:
+	if flow == null: return ""
+	var out: PackedStringArray = []
+	for item: Dictionary in flow.nodes:
+		var wrong := _part_problem(item)
+		if not wrong.is_empty(): out.append(str(item.name) + " " + wrong)
+	return "\n".join(out)
+
+## The window's check came back: mark the parts it found problems in.
+func problems_changed() -> void:
+	if not _flow_drawn or flow == null or _problem_mark() == _drawn_problems: return
+	_build_flow()
+	_place_focus()
+	_connect_cards()
+	_settle_cards.call_deferred()
+
+## A part of the flow under the pointer: a double-click changes it, a right-click opens its menu.
+func _part_input(event: InputEvent, name: StringName) -> void:
+	var click := event as InputEventMouseButton
+	if click == null or not click.pressed or not flow_names.has(name): return
+	if click.button_index == MOUSE_BUTTON_LEFT and click.double_click: _choose_part(name, "open")
+	elif click.button_index == MOUSE_BUTTON_RIGHT: _choose_part(name, "menu")
+
+## Chooses one part alone and asks for something to be done with its blocks.
+func _choose_part(name: StringName, what: String) -> void:
+	_showing = true
+	for child: Node in graph.get_children():
+		if child is GraphNode: (child as GraphNode).selected = child.name == name
+	_showing = false
+	part_requested.emit(what, (flow_names[name].keys as Array).duplicate())
+
+## Asks for something to be done with the blocks of every chosen part, in the story's order.
+func _ask_parts(what: String) -> void:
+	if flow == null or not _flow_drawn: return
+	var keys: Array = []
+	for item: Dictionary in flow.nodes:
+		var card := graph.get_node_or_null(NodePath(str(item.name))) as GraphNode
+		if card != null and card.selected: keys.append_array(item.keys)
+	if not keys.is_empty(): part_requested.emit(what, keys)
+
+## The blocks of the part of the flow under a point of the board; none where there is no part.
+func part_at(point: Vector2) -> Array:
+	for name: StringName in flow_names:
+		var card := graph.get_node_or_null(NodePath(name)) as GraphNode
+		if card != null and card.visible and Rect2(card.position, card.size * graph.zoom).has_point(point): return (flow_names[name].keys as Array).duplicate()
+	return []
 
 ## Whether a line of the flow leaves its node at the dot of its way out, at the
 ## side: one to a node further right, one that can be dragged elsewhere, and
@@ -913,259 +972,6 @@ func _build_summary(card: GraphNode, row: Dictionary) -> void:
 		var hint := AuthoringLayout.label("⚠ Nothing leads here yet", 12, true)
 		card.add_child(hint)
 
-
-func _build_card(card: GraphNode, row: Dictionary) -> void:
-	if not detailed_cards:
-		_build_summary(card, row)
-		return
-	var d: FscParser.Definition = row.def
-	var writable: bool = row.doc.writable
-	var info := Label.new()
-	info.text = d.type.capitalize() + " · " + str(row.pack) + (" · reference" if not writable else "")
-	info.add_theme_font_size_override("font_size", 12)
-	card.add_child(info)
-	var open_details := Button.new()
-	open_details.text = "Content details & interactions"
-	open_details.pressed.connect(func() -> void: details_requested.emit(row))
-	card.add_child(open_details)
-	var image_button := Button.new()
-	image_button.text = "Choose opening image…"
-	image_button.disabled = not writable or (row.has("script_field") and ContentDB.SCHEMA.get(d.type, {}).get(row.script_field, "") == "menu")
-	image_button.pressed.connect(_open_image_picker.bind(row, {}))
-	card.add_child(image_button)
-	card.set_slot(0, d.type in ["scene", "menu"], 0, EditorTheme.wire("in"), false, 0, Color.WHITE)
-	var speech_count := 0
-	var calls: Array = []
-	for passage: Dictionary in StoryGraph.script_nodes(row):
-		match passage.kind:
-			"text":
-				if not str(passage.text).is_empty():
-					_add_bubble(card, row, passage, "STORY / SPEAKER")
-					speech_count += 1
-			"page_break":
-				_add_note(card, "⏸  Wait for the player to continue")
-			"effect":
-				_add_effect_controls(card, row, {}, passage, writable)
-			"play":
-				var target := StoryGraph.play_target(passage)
-				_add_note(card, "▶  Play " + (target if not target.is_empty() else "another story") + " and return")
-				if not target.is_empty():
-					calls.append(passage)
-			"show":
-				_add_image_controls(card, row, passage)
-			"if", "fight":
-				var branch := VBoxContainer.new()
-				_add_branch_preview(branch, row, passage)
-				card.add_child(branch)
-			"choices":
-				_add_note(card, "◇  Player chooses from the responses below")
-	if speech_count == 0:
-		var add_speech := Button.new()
-		add_speech.text = "+ Add speech or narration"
-		var menu_field: bool = row.has("script_field") and ContentDB.SCHEMA.get(d.type, {}).get(row.script_field, "") == "menu"
-		add_speech.disabled = not writable or menu_field or (d.type not in ["scene", "menu"] and not row.has("script_field"))
-		add_speech.pressed.connect(_add_speech.bind(row))
-		card.add_child(add_speech)
-	var options := StoryGraph.choices(row)
-	for option: Dictionary in options:
-		var response := VBoxContainer.new()
-		response.custom_minimum_size.x = 280
-		var label := Label.new()
-		label.text = "PLAYER RESPONSE"
-		label.add_theme_font_size_override("font_size", 11)
-		response.add_child(label)
-		var response_line := LineEdit.new()
-		response_line.text = str(option.label)
-		response_line.placeholder_text = "What the player can say or do"
-		response_line.editable = writable
-		response_line.focus_exited.connect(_commit_response.bind(row, option, response_line))
-		response_line.text_submitted.connect(func(_value: String) -> void: response_line.release_focus())
-		response.add_child(response_line)
-		var description := LineEdit.new()
-		description.text = str(option.description)
-		description.placeholder_text = "Optional description shown to the player"
-		description.editable = writable
-		description.focus_exited.connect(_commit_description.bind(row, option, description))
-		description.text_submitted.connect(func(_value: String) -> void: description.release_focus())
-		response.add_child(description)
-		var exits := CheckButton.new()
-		exits.text = "Leave the menu afterwards"
-		exits.button_pressed = bool(option.then_leave)
-		exits.disabled = not writable
-		exits.toggled.connect(_toggle_choice.bind(row, option, "then leave"))
-		response.add_child(exits)
-		if option.number != null:
-			var range_note := Label.new()
-			range_note.text = "Player enters a number from %d to %d" % [option.number[0], option.number[1]]
-			response.add_child(range_note)
-		if not str(option.condition).is_empty():
-			var conditional := Label.new()
-			conditional.text = "◈ Only if " + _condition_label(Condition.compile(str(option.condition)))
-			conditional.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			conditional.custom_minimum_size.x = 260
-			conditional.add_theme_font_size_override("font_size", 11)
-			response.add_child(conditional)
-			var always := CheckButton.new()
-			always.text = "Show disabled when unavailable"
-			always.button_pressed = bool(option.always_shown)
-			always.disabled = not writable
-			always.toggled.connect(_toggle_choice.bind(row, option, "always shown"))
-			response.add_child(always)
-			var clear_condition := Button.new()
-			clear_condition.text = "Remove condition"
-			clear_condition.disabled = not writable
-			clear_condition.pressed.connect(_ask_clear_condition.bind(row, option))
-			response.add_child(clear_condition)
-		for action: Dictionary in option.body:
-			if action.kind == "text":
-				_add_bubble(response, row, action, "AFTER THIS RESPONSE")
-			elif action.kind == "effect":
-				var effect_row := HBoxContainer.new()
-				var effect_label := Label.new()
-				effect_label.text = "◆ " + _effect_label(str(action.text))
-				effect_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				effect_label.add_theme_font_size_override("font_size", 11)
-				effect_row.add_child(effect_label)
-				var change_action := Button.new()
-				change_action.text = "Change"
-				change_action.disabled = not writable
-				change_action.pressed.connect(_open_existing_effect.bind(row, option, action))
-				effect_row.add_child(change_action)
-				var remove_action_button := Button.new()
-				remove_action_button.text = "Remove"
-				remove_action_button.disabled = not writable
-				remove_action_button.pressed.connect(_ask_remove_effect.bind(row, option, action))
-				effect_row.add_child(remove_action_button)
-				response.add_child(effect_row)
-			elif action.kind in ["if", "choices", "fight"]:
-				var nested := Label.new()
-				nested.text = "◇ Additional branching is preserved"
-				nested.add_theme_font_size_override("font_size", 11)
-				response.add_child(nested)
-		var actions := HBoxContainer.new()
-		for spec in [["+ Condition", "condition"], ["+ Action", "effect"]]:
-			var button := Button.new()
-			button.text = spec[0]
-			button.disabled = not writable
-			button.pressed.connect(_open_picker.bind(row, option, spec[1]))
-			actions.add_child(button)
-		var remove := Button.new()
-		remove.text = "Remove"
-		remove.disabled = not writable
-		remove.pressed.connect(_ask_remove.bind(row, option))
-		actions.add_child(remove)
-		response.add_child(actions)
-		var route := StoryGraph.transition(option)
-		var destination := Button.new()
-		destination.text = "Choose next story…" if str(route.get("target", "")).is_empty() else "Next: " + str(route.target).capitalize()
-		destination.clip_text = true
-		destination.disabled = not writable or not route.editable
-		destination.pressed.connect(_open_picker.bind(row, option, "destination"))
-		response.add_child(destination)
-		if not route.editable:
-			var note := Label.new()
-			note.text = "Complex branch · links preserved"
-			note.add_theme_font_size_override("font_size", 11)
-			response.add_child(note)
-		var slot := card.get_child_count()
-		card.add_child(response)
-		card.set_slot(slot, false, 0, Color.WHITE, true, 0, EditorTheme.wire("link"))
-	var direct := StoryGraph.primary_transition(row)
-	var is_menu_field: bool = row.has("script_field") and ContentDB.SCHEMA.get(d.type, {}).get(row.script_field, "") == "menu"
-	var has_continuation := not direct.is_empty() or (not is_menu_field and (d.type in ["scene", "event", "character"] or row.has("script_field")))
-	graph_continuations[card.name] = has_continuation
-	if has_continuation:
-		var continuation := Label.new()
-		continuation.text = "Story ends" if direct.get("target", "") == "end" else ("Return to the previous menu" if direct.get("target", "") == "back" else "Then continue automatically")
-		continuation.add_theme_font_size_override("font_size", 12)
-		var slot := card.get_child_count()
-		card.add_child(continuation)
-		card.set_slot(slot, false, 0, Color.WHITE, true, 0, EditorTheme.wire("flow"))
-	graph_play_links[card.name] = calls
-	for action: Dictionary in calls:
-		var play_label := Label.new()
-		play_label.text = "Play " + StoryGraph.play_target(action) + " and return"
-		play_label.add_theme_font_size_override("font_size", 12)
-		var slot := card.get_child_count()
-		card.add_child(play_label)
-		card.set_slot(slot, false, 0, Color.WHITE, true, 0, EditorTheme.wire("play"))
-	var story_action := Button.new()
-	story_action.text = "+ Add action"
-	story_action.disabled = not writable or is_menu_field or (d.type == "menu" and not row.has("script_field"))
-	story_action.pressed.connect(_open_picker.bind(row, {}, "effect"))
-	card.add_child(story_action)
-	var story_steps := HBoxContainer.new()
-	var play_button := Button.new()
-	play_button.text = "+ Play story"
-	play_button.disabled = story_action.disabled
-	play_button.pressed.connect(_open_picker.bind(row, {}, "play"))
-	story_steps.add_child(play_button)
-	var pause_button := Button.new()
-	pause_button.text = "+ Pause"
-	pause_button.disabled = story_action.disabled
-	pause_button.pressed.connect(_add_pause.bind(row))
-	story_steps.add_child(pause_button)
-	var end_button := Button.new()
-	end_button.text = "End story"
-	end_button.disabled = story_action.disabled
-	end_button.pressed.connect(_end_story.bind(row))
-	story_steps.add_child(end_button)
-	card.add_child(story_steps)
-	var add_response := Button.new()
-	add_response.text = "+ Add response"
-	add_response.disabled = not writable or (d.type not in ["scene", "menu"] and options.is_empty() and not row.has("script_field"))
-	add_response.pressed.connect(_add_response.bind(row))
-	card.add_child(add_response)
-
-func _add_bubble(parent: Node, row: Dictionary, passage: Dictionary, caption: String) -> void:
-	var label := Label.new()
-	label.text = caption
-	label.add_theme_font_size_override("font_size", 11)
-	parent.add_child(label)
-	var dynamic := "[" in str(passage.text) or "]" in str(passage.text)
-	var parts := StoryGraph.dynamic_parts(row, passage) if dynamic else []
-	if dynamic and not parts.is_empty():
-		var group := VBoxContainer.new()
-		group.custom_minimum_size.x = 275
-		for part: Dictionary in parts:
-			if part.kind == "tag":
-				_add_note(group, _tag_label(str(part.text)))
-			elif not str(part.text).is_empty():
-				var fragment := _bubble_edit(str(part.text), row.doc.writable)
-				fragment.custom_minimum_size.y = 48
-				fragment.focus_exited.connect(_commit_fragment.bind(row, passage, part, fragment))
-				group.add_child(fragment)
-		parent.add_child(group)
-		if str(passage.text).count("[one of]") == 1:
-			var alternative := Button.new()
-			alternative.text = "+ Alternative"
-			alternative.disabled = not row.doc.writable
-			alternative.pressed.connect(_add_alternative.bind(row, passage))
-			parent.add_child(alternative)
-		return
-	var box := _bubble_edit(_display_dynamic(str(passage.text)) if dynamic else str(passage.text), row.doc.writable and not dynamic)
-	if dynamic:
-		box.tooltip_text = "This multi-line dynamic passage is preserved; visual editing is not available yet."
-	box.focus_exited.connect(_commit_speech.bind(row, passage, box))
-	parent.add_child(box)
-	if not dynamic and row.doc.writable:
-		var tools := HBoxContainer.new()
-		var expand := Button.new()
-		expand.text = "Open writing space"
-		expand.pressed.connect(_open_long_writer.bind(row, passage))
-		tools.add_child(expand)
-		parent.add_child(tools)
-		tools = HBoxContainer.new()
-		var variation := Button.new()
-		variation.text = "+ Variations"
-		variation.pressed.connect(_make_variation.bind(row, passage))
-		tools.add_child(variation)
-		var condition := Button.new()
-		condition.text = "+ Conditional text"
-		condition.pressed.connect(_open_passage_picker.bind(row, passage))
-		tools.add_child(condition)
-		parent.add_child(tools)
-
 func _build_long_writer() -> void:
 	writing_window = WritingWindow.new()
 	add_child(writing_window)
@@ -1222,41 +1028,6 @@ func _cancel_long_writer() -> void:
 func _apply_long_writer() -> void:
 	writing_window.apply()
 
-func _bubble_edit(value: String, can_edit: bool) -> TextEdit:
-	var box := TextEdit.new()
-	box.custom_minimum_size = Vector2(275, 72)
-	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	box.text = value
-	box.editable = can_edit
-	box.theme_type_variation = "StoryBubble"
-	return box
-
-func _tag_label(tag: String) -> String:
-	var inner := tag.trim_prefix("[").trim_suffix("]")
-	if inner.begins_with("if "):
-		return "IF " + _condition_label(Condition.compile(inner.substr(3)))
-	if inner.begins_with("else if "):
-		return "OTHERWISE IF " + _condition_label(Condition.compile(inner.substr(8)))
-	match inner:
-		"else": return "OTHERWISE"
-		"end if": return "CONTINUE"
-		"one of": return "ONE OF THESE VARIATIONS"
-		"or": return "ANOTHER VARIATION"
-		"at random", "purely at random", "in random order": return "CHOOSE RANDOMLY"
-		"cycling": return "CYCLE THROUGH VARIATIONS"
-		"stopping": return "USE EACH VARIATION ONCE"
-		"sticky", "sticky random": return "KEEP THE CHOSEN VARIATION"
-		_: return "INSERT " + inner.capitalize()
-
-func _commit_fragment(row: Dictionary, passage: Dictionary, part: Dictionary, editor: TextEdit) -> void:
-	if not is_instance_valid(editor) or not editor.editable or editor.text == str(part.text):
-		return
-	var current := _fresh_row(row)
-	if current.is_empty():
-		problem.emit("This passage changed. Reopen it before editing.")
-		return
-	_finish(current, StoryGraph.set_dynamic_fragment(current, passage, part, editor.text))
-
 func _fresh_row(row: Dictionary) -> Dictionary:
 	var fresh := workspace.find_row(row.doc.path, row.def.type, row.def.id, row.def.mode, row.get("ordinal", 0))
 	if not fresh.is_empty() and row.has("script_field"):
@@ -1297,96 +1068,6 @@ func _finish(row: Dictionary, error: String) -> void:
 		return
 	workspace.reindex()
 	changed.emit(_fresh_row(row))
-
-func _commit_response(row: Dictionary, option: Dictionary, editor: LineEdit) -> void:
-	if not is_instance_valid(editor) or editor.text.strip_edges() == str(option.label):
-		return
-	var current := _fresh_row(row)
-	if current.is_empty():
-		problem.emit("This response changed. Reopen it before editing.")
-		return
-	var fresh := _fresh_option(current, int(option.line))
-	if fresh.is_empty():
-		problem.emit("This response changed. Reopen it before editing.")
-		return
-	_finish(current, StoryGraph.set_choice_text(current, fresh, editor.text))
-
-func _commit_description(row: Dictionary, option: Dictionary, editor: LineEdit) -> void:
-	if not is_instance_valid(editor) or editor.text.strip_edges() == str(option.description):
-		return
-	var current := _fresh_row(row)
-	if current.is_empty():
-		problem.emit("This response changed. Reopen it before editing.")
-		return
-	var fresh := _fresh_option(current, int(option.line))
-	if fresh.is_empty():
-		problem.emit("This response changed. Reopen it before editing.")
-		return
-	_finish(current, StoryGraph.set_choice_description(current, fresh, editor.text))
-
-func _toggle_choice(enabled: bool, row: Dictionary, option: Dictionary, tag: String) -> void:
-	var current := _fresh_row(row)
-	if current.is_empty():
-		return
-	var fresh := _fresh_option(current, int(option.line))
-	if not fresh.is_empty():
-		_finish(current, StoryGraph.set_choice_toggle(current, fresh, tag, enabled))
-
-func _commit_speech(row: Dictionary, passage: Dictionary, editor: TextEdit) -> void:
-	if not is_instance_valid(editor) or not editor.editable or editor.text == str(passage.text):
-		return
-	var current := _fresh_row(row)
-	if current.is_empty():
-		problem.emit("This passage changed. Reopen it before editing.")
-		return
-	_finish(current, StoryGraph.set_speech(current, passage, editor.text))
-
-func _add_response(row: Dictionary) -> void:
-	var current := _fresh_row(row)
-	if not current.is_empty():
-		_finish(current, StoryGraph.add_choice(current))
-
-func _add_speech(row: Dictionary) -> void:
-	var current := _fresh_row(row)
-	if not current.is_empty():
-		_finish(current, StoryGraph.add_speech(current))
-
-func _ask_remove(row: Dictionary, option: Dictionary) -> void:
-	remove_row = row
-	remove_option = option
-	remove_kind = "response"
-	remove_dialog.dialog_text = "Remove this response and its story actions? Comments and attribution will be kept."
-	remove_dialog.popup_centered()
-
-func _ask_clear_condition(row: Dictionary, option: Dictionary) -> void:
-	remove_row = row
-	remove_option = option
-	remove_kind = "condition"
-	remove_dialog.dialog_text = "Remove all visibility conditions from this response?"
-	remove_dialog.popup_centered()
-
-func _ask_remove_effect(row: Dictionary, option: Dictionary, action: Dictionary) -> void:
-	remove_row = row
-	remove_option = option
-	remove_action = action
-	remove_kind = "effect"
-	remove_dialog.dialog_text = "Remove this action from the response?"
-	remove_dialog.popup_centered()
-
-func _remove_response() -> void:
-	var current := _fresh_row(remove_row)
-	if current.is_empty():
-		return
-	if remove_kind == "effect" and remove_option.is_empty():
-		_finish(current, StoryGraph.set_effect(current, remove_action, ""))
-		return
-	var option := _fresh_option(current, int(remove_option.line))
-	if option.is_empty():
-		return
-	match remove_kind:
-		"condition": _finish(current, StoryGraph.clear_condition(current, option))
-		"effect": _finish(current, StoryGraph.set_effect(current, remove_action, ""))
-		_: _finish(current, StoryGraph.remove_choice(current, option))
 
 ## A way out of the flow is dragged to a story (`to`), or with `to` empty its link is removed.
 func _rewire_flow(from: StringName, port: int, to: StringName) -> void:
@@ -1470,20 +1151,6 @@ func _disconnect_response(from: StringName, port: int, _to: StringName, _to_port
 		var option := _fresh_option(source, int(options[port].line))
 		if not option.is_empty():
 			_finish(source, StoryGraph.set_transition(source, option, ""))
-
-func _effect_label(text: String) -> String:
-	var readable := AuthoringCatalog.effect_label(text)
-	if readable != text: return readable
-	var effect := Effect.compile(text)
-	match str(effect.get("op", "")):
-		"give": return "Give " + str(effect.get("item", "an item"))
-		"take": return "Take " + str(effect.get("item", "an item"))
-		"quest": return "Update " + str(effect.get("quest", "quest")) + " → " + str(effect.get("stage", ""))
-		"schedule": return "Schedule a story"
-		"set": return "Set " + str(effect.get("path", "value")) + " to " + _expression_label(effect.get("value", {}))
-		"change": return ("Increase " if int(effect.get("sign", 1)) > 0 else "Decrease ") + str(effect.get("path", "value"))
-		"spend": return "Pass time"
-		_: return "Story action"
 
 func _build_picker() -> void:
 	picker = ConfirmationDialog.new()
@@ -1848,16 +1515,6 @@ func _apply_picker() -> void:
 	_finish(current, "")
 	picker.hide()
 
-static func _display_dynamic(value: String) -> String:
-	var result := value
-	result = RegEx.create_from_string("\\[if ([^\\]]+)\\]").sub(result, "\nIf $1: ", true)
-	result = RegEx.create_from_string("\\[else if ([^\\]]+)\\]").sub(result, "\nOtherwise if $1: ", true)
-	result = result.replace("[else]", "\nOtherwise: ").replace("[end if]", "")
-	result = result.replace("[one of]", "").replace("[or]", " / ")
-	for ending in ["[at random]", "[purely at random]", "[cycling]", "[stopping]", "[sticky]", "[in random order]"]:
-		result = result.replace(ending, "")
-	return result.strip_edges()
-
 static func _condition_label(condition: Dictionary) -> String:
 	match str(condition.get("op", "")):
 		"and": return _condition_label(condition.a) + " and " + _condition_label(condition.b)
@@ -1877,118 +1534,6 @@ static func _expression_label(expression: Dictionary) -> String:
 		return str(expression.v)
 	return "a value"
 
-func _add_note(parent: Node, text: String) -> void:
-	var note := Label.new()
-	note.text = text
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.custom_minimum_size.x = 270
-	note.add_theme_font_size_override("font_size", 12)
-	parent.add_child(note)
-
-func _add_effect_controls(parent: Node, row: Dictionary, option: Dictionary, action: Dictionary, writable: bool) -> void:
-	var controls := HBoxContainer.new()
-	var text := Label.new()
-	text.text = "◆ " + _effect_label(str(action.text))
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text.add_theme_font_size_override("font_size", 11)
-	controls.add_child(text)
-	var change := Button.new()
-	change.text = "Change"
-	change.disabled = not writable
-	change.pressed.connect(_open_existing_effect.bind(row, option, action))
-	controls.add_child(change)
-	var remove := Button.new()
-	remove.text = "Remove"
-	remove.disabled = not writable
-	remove.pressed.connect(_ask_remove_effect.bind(row, option, action))
-	controls.add_child(remove)
-	parent.add_child(controls)
-
-func _add_branch_preview(parent: Node, row: Dictionary, node: Dictionary) -> void:
-	if node.kind == "if":
-		for branch: Dictionary in node.branches:
-			var condition_row := HBoxContainer.new()
-			var title := Label.new()
-			title.text = "IF " + _condition_label(Condition.compile(str(branch.condition)))
-			title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			title.custom_minimum_size.x = 210
-			title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			condition_row.add_child(title)
-			var change := Button.new()
-			change.text = "Change"
-			change.disabled = not row.doc.writable
-			change.pressed.connect(_open_branch_picker.bind(row, branch))
-			condition_row.add_child(change)
-			parent.add_child(condition_row)
-			_add_branch_body(parent, row, branch.body)
-		if node["else"] is Array:
-			_add_note(parent, "OTHERWISE")
-			_add_branch_body(parent, row, node["else"])
-	else:
-		_add_note(parent, "FIGHT " + str(node.get("creature", "")))
-		for outcome: String in node.outcomes:
-			_add_note(parent, outcome.capitalize())
-			_add_branch_body(parent, row, node.outcomes[outcome])
-
-func _add_branch_body(parent: Node, row: Dictionary, nodes: Array) -> void:
-	for node: Dictionary in nodes:
-		match node.kind:
-			"text": _add_bubble(parent, row, node, "STORY / SPEAKER")
-			"effect": _add_effect_controls(parent, row, {}, node, row.doc.writable)
-			"if", "fight": _add_branch_preview(parent, row, node)
-			"choices": _add_note(parent, "Player chooses from the responses below")
-			"goto": _add_note(parent, "Continue to " + str(node.target))
-			"play": _add_note(parent, "Play " + StoryGraph.play_target(node) + " and return")
-			"page_break": _add_note(parent, "Wait for the player to continue")
-			"show": _add_note(parent, "Show image: " + str(node.image))
-
-func _add_pause(row: Dictionary) -> void:
-	var current := _fresh_row(row)
-	if not current.is_empty():
-		_finish(current, StoryGraph.add_story_step(current, "---"))
-
-func _open_branch_picker(row: Dictionary, branch: Dictionary) -> void:
-	_open_picker(row, {}, "branch_condition")
-	picker_branch = branch
-
-func _end_story(row: Dictionary) -> void:
-	var current := _fresh_row(row)
-	if not current.is_empty():
-		_finish(current, StoryGraph.set_primary_transition(current, "end"))
-
-func _make_variation(row: Dictionary, passage: Dictionary) -> void:
-	var current := _fresh_row(row)
-	if not current.is_empty():
-		_finish(current, StoryGraph.make_variation(current, passage))
-
-func _add_alternative(row: Dictionary, passage: Dictionary) -> void:
-	var current := _fresh_row(row)
-	if not current.is_empty():
-		_finish(current, StoryGraph.add_alternative(current, passage))
-
-func _open_passage_picker(row: Dictionary, passage: Dictionary) -> void:
-	_open_picker(row, {}, "passage_condition")
-	picker_passage = passage
-	picker.title = "When should this text appear?"
-
 func _open_image_picker(row: Dictionary, node: Dictionary) -> void:
 	_open_picker(row, {}, "image")
 	picker_passage = node
-
-func _add_image_controls(parent: Node, row: Dictionary, node: Dictionary) -> void:
-	var controls := HBoxContainer.new()
-	var change := Button.new()
-	change.text = "Image: " + str(node.image).capitalize()
-	change.clip_text = true
-	change.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	change.disabled = not row.doc.writable
-	change.pressed.connect(_open_image_picker.bind(row, node))
-	controls.add_child(change)
-	var remove := Button.new()
-	remove.text = "Remove"
-	remove.disabled = not row.doc.writable
-	remove.pressed.connect(func() -> void:
-		var current := _fresh_row(row)
-		if not current.is_empty(): _finish(current, StoryGraph.set_image(current, node, "")))
-	controls.add_child(remove)
-	parent.add_child(controls)

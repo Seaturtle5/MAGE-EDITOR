@@ -33,9 +33,10 @@ const STARTS := {
 	"locked text": "When the player tries %s while it is locked", "going text": "When the player goes through %s",
 }
 
-## {name, kind, icon, title, line, keys, rows, column, y, height}: column 0 is the story's
+## {name, kind, icon, title, line, keys, lines, rows, column, y, height}: column 0 is the story's
 ## own, under its card, and y is counted from the first node's top; `keys` are the blocks
-## the node stands for (as StoryGraph.structure() names them); a row is {text, muted, tip, port}
+## the node stands for (as StoryGraph.structure() names them) and `lines` the lines of the
+## file that are its own (a check's conditions, not what they hold); a row is {text, muted, tip, port}
 ## where port is absent or says what its way out is: {kind: "next" | "response" | "continuation" | "play", ...}.
 var nodes: Array[Dictionary] = []
 ## {from, port, to} between nodes and {from, port, story} to another story; from "start" is the story's own card.
@@ -184,7 +185,7 @@ func targets() -> Array:
 	return out
 
 func _node(kind: String, icon: String, title: String, line: int) -> Dictionary:
-	var entry := {"name": "flow_%d" % nodes.size(), "kind": kind, "icon": icon, "title": title, "line": line, "keys": [], "rows": [], "column": 0, "y": 0.0, "height": 0.0}
+	var entry := {"name": "flow_%d" % nodes.size(), "kind": kind, "icon": icon, "title": title, "line": line, "keys": [], "lines": [], "rows": [], "column": 0, "y": 0.0, "height": 0.0}
 	nodes.append(entry)
 	_by_name[entry.name] = entry
 	return entry
@@ -216,7 +217,9 @@ func _sequence(parent: String, tails: Array, depth: int, option: Dictionary) -> 
 			# Too much to draw: the rest of this part is one node that opens in the side editor.
 			var rest := kids.size() - index
 			var more := _node("more", "⋯", "%d more block%s" % [rest, "" if rest == 1 else "s"], int(entry.line))
-			for at in range(index, kids.size()): more.keys.append(kids[at].key)
+			for at in range(index, kids.size()):
+				more.keys.append(kids[at].key)
+				more.lines.append_array(range(int(kids[at].line), int(kids[at].end_line)))
 			more.rows.append({"text": "Shown in the blocks on the right", "muted": true, "tip": "This story is long: the board draws its first parts. Click to find these blocks in the side editor.", "port": {"kind": "next"}})
 			_size(more)
 			folded += rest
@@ -267,6 +270,7 @@ func _sequence(parent: String, tails: Array, depth: int, option: Dictionary) -> 
 			if target in ["end", "back"] and not tails.is_empty():
 				var stop := _node("stop", "⏹" if target == "end" else "↩", "Ends here" if target == "end" else "Goes back", int(entry.line))
 				stop.keys.append(entry.key)
+				stop.lines.append(int(entry.line))
 				stop.rows.append({"text": "The story is over." if target == "end" else "Back to the conversation it came from.", "muted": true, "tip": ""})
 				_size(stop)
 				for tail: Array in tails: links.append({"from": tail[0], "port": tail[1], "to": stop.name})
@@ -304,6 +308,8 @@ func _sequence(parent: String, tails: Array, depth: int, option: Dictionary) -> 
 		if kind == "choices" and not parts.is_empty():
 			for part: Dictionary in parts: made.keys.append(part.key)
 		else: made.keys.append(entry.key)
+		made.lines.append(int(entry.line))
+		for part: Dictionary in parts: made.lines.append(int(part.line))
 		_size(made)
 		for tail: Array in tails: links.append({"from": tail[0], "port": tail[1], "to": made.name})
 		var item := {"node": made.name, "parts": [], "ways": []}
@@ -336,6 +342,7 @@ func _run(run: Array) -> Dictionary:
 	var shown := 0
 	for entry: Dictionary in run:
 		made.keys.append(entry.key)
+		made.lines.append_array(range(int(entry.line), maxi(int(entry.end_line), int(entry.line) + 1)))
 		var item: Dictionary = entry.node
 		var line := {"text": "", "tip": "", "line": int(entry.line)}
 		match str(item.kind):

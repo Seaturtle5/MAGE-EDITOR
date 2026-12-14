@@ -888,6 +888,50 @@ func _targets(entry: Dictionary) -> Array[Dictionary]:
 	else: chosen.append(unit)
 	return chosen
 
+## What the board asks for the blocks of one of its parts: what their own keys
+## and menu do here. "open" changes the first of them that can be changed.
+func act_on(keys: Array, what: String) -> void:
+	select_blocks(keys)
+	if selection.is_empty(): return
+	var chosen: Array[Dictionary] = []
+	for key: String in selection: chosen.append(_entry(key))
+	var first: Dictionary = chosen[0]
+	if what in ["open", "remove", "cut", "paste", "duplicate"] and not row.doc.writable:
+		problem.emit("This story belongs to another pack: it can be read here, not changed.")
+		return
+	match what:
+		"open":
+			for entry: Dictionary in chosen:
+				if entry.node.kind == "text":
+					_write(entry)
+					return
+			var branch := _first_branch(first) if first.node.kind == "if" else {}
+			if first.node.kind == "effect" and not BlockCatalog.read_line(str(first.node.text)).is_empty(): _edit_action(first, _inside_fight(first))
+			elif first.node.kind == "response": _edit_response(first)
+			elif not branch.is_empty() and not str(branch.node.get("condition", "")).is_empty(): _edit_condition(branch)
+			else: _open_menu(first, null)
+		"menu": _open_menu(first, null)
+		"copy": _copy(_targets(first))
+		"cut": _cut(_targets(first))
+		"remove": _remove(_targets(first))
+		"paste": _paste(StoryBlocks.after_spot(_unit(chosen[-1])))
+		"duplicate":
+			var group := _targets(first)
+			var last: Dictionary = group[0]
+			for other: Dictionary in group:
+				if int(other.end_line) > int(last.end_line): last = other
+			_perform("Duplicate blocks", func() -> String: return StoryBlocks.move_many(row, group, int(last.end_line), str(_unit(first).indent), snapshot, true))
+
+## A library entry or blocks dropped on a part of the board: they land after the part's last block.
+func drop_after(keys: Array, data: Dictionary) -> void:
+	var last: Dictionary = {}
+	for key: String in keys:
+		var entry := _entry(key)
+		if not entry.is_empty() and (last.is_empty() or int(entry.end_line) > int(last.end_line)): last = entry
+	if last.is_empty(): return
+	_dropped(data, StoryBlocks.after_spot(_unit(last)))
+
+## The menu of a block, under `anchor` or, without one, at the pointer.
 func _open_menu(entry: Dictionary, anchor: Control) -> void:
 	var menu := PopupMenu.new()
 	var actions: Array[Callable] = []
@@ -942,7 +986,7 @@ func _open_menu(entry: Dictionary, anchor: Control) -> void:
 	menu.id_pressed.connect(func(id: int) -> void: actions[id].call())
 	menu.popup_hide.connect(menu.queue_free)
 	add_child(menu)
-	menu.popup(Rect2i(Vector2i(anchor.get_screen_position()) + Vector2i(0, int(anchor.size.y)), Vector2i.ZERO))
+	menu.popup(Rect2i(Vector2i(anchor.get_screen_position()) + Vector2i(0, int(anchor.size.y)) if anchor != null else Vector2i(DisplayServer.mouse_get_position()), Vector2i.ZERO))
 
 ## A choice of a `fight actions:` list itself (not one inside an action's story).
 func _is_fight_action(entry: Dictionary) -> bool:
@@ -1001,7 +1045,7 @@ func _open_add_menu(anchor: Control, spot: Dictionary, in_fight: bool) -> void:
 	menu.id_pressed.connect(func(id: int) -> void: actions[id].call())
 	menu.popup_hide.connect(menu.queue_free)
 	add_child(menu)
-	menu.popup(Rect2i(Vector2i(anchor.get_screen_position()) + Vector2i(0, int(anchor.size.y)), Vector2i.ZERO))
+	menu.popup(Rect2i(Vector2i(anchor.get_screen_position()) + Vector2i(0, int(anchor.size.y)) if anchor != null else Vector2i(DisplayServer.mouse_get_position()), Vector2i.ZERO))
 
 func _pick_story(_anchor: Control, with_endings: bool, then: Callable) -> void:
 	var picker := _story_picker(with_endings)

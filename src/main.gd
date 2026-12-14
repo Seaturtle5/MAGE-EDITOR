@@ -153,6 +153,7 @@ func _process(_delta: float) -> void:
 func _on_checked() -> void:
 	_refresh_diagnostics()
 	if story_editor != null: story_editor.problems_changed()
+	if story_canvas != null: story_canvas.problems_changed()
 	if home != null and tabs.current_tab == 6: home.refresh(workspace)
 	if check_wanted:
 		check_wanted = false
@@ -1975,6 +1976,9 @@ func _build_graph_tab() -> void:
 	story_canvas.problem.connect(_show_error)
 	story_canvas.block_requested.connect(func(_line: int, keys: Array) -> void:
 		if story_editor != null and story_editor.visible: story_editor.select_blocks(keys))
+	story_canvas.part_requested.connect(func(what: String, keys: Array) -> void:
+		if story_editor != null and story_editor.visible: story_editor.act_on(keys, what)
+		else: _show_error("Open the story's blocks on the right to change this part."))
 	story_canvas.new_story_requested.connect(_new_story_node)
 	story_canvas.next_story_requested.connect(_new_next_story)
 
@@ -2510,6 +2514,11 @@ func _update_tour() -> void:
 func _story_drop(data: Dictionary, position: Vector2) -> void:
 	var content := DragPayload.resolve(workspace, data)
 	var target: Dictionary = story_canvas.context_row
+	# On a part of the story in focus: it lands after that part's blocks.
+	var part := story_canvas.part_at(position)
+	if not part.is_empty() and story_editor != null and story_editor.visible:
+		story_editor.drop_after(part, data)
+		return
 	for name: StringName in story_canvas.graph_rows:
 		var card := story_canvas.graph.get_node(NodePath(name)) as Control
 		if card != null and card.visible and Rect2(card.position, card.size * story_canvas.graph.zoom).has_point(position):
