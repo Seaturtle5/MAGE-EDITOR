@@ -76,7 +76,7 @@ func _adapt() -> void:
 ## the dialog has its width.
 static func popup(dialog: Window, wanted: Vector2i) -> void:
 	var host := dialog.get_parent().get_window() if dialog.get_parent() != null else null
-	var limit := Vector2i(Vector2(host.size) * 0.92) if host != null else wanted
+	var limit := Vector2i(room(host) * 0.92) if host != null else wanted
 	var size := Vector2i(mini(wanted.x, limit.x), mini(wanted.y, limit.y))
 	dialog.size = size
 	dialog.popup_centered(size)
@@ -86,6 +86,11 @@ static func popup(dialog: Window, wanted: Vector2i) -> void:
 		if not is_instance_valid(dialog) or not dialog.visible: return
 		dialog.size = size
 		dialog.move_to_center()
+
+## The room a window has for what is shown in it, in the measure its dialogs
+## are sized in. At a larger interface size that is less than its pixels.
+static func room(window: Window) -> Vector2:
+	return window.get_visible_rect().size
 
 static func clear(parent: Node) -> void:
 	for child: Node in parent.get_children():

@@ -129,7 +129,7 @@ static func render_story(value: PackWorkspace, selected: Dictionary, preset: Dic
 	var game := sample_game(value.preview_content(), preset, seed_number)
 	if not only.is_empty():
 		# One part of the story: its own lines, read as the sample player is at the story's start.
-		_render_nodes(only, game, result, 0)
+		_render_nodes(only, game, result, 0, value)
 		game.dispose()
 		return result
 	var effective := selected.duplicate()
@@ -137,20 +137,68 @@ static func render_story(value: PackWorkspace, selected: Dictionary, preset: Dic
 	if definition != null: effective.def = definition
 	var nodes := StoryGraph.script_nodes(effective).duplicate()
 	if effective.def.type == "menu" and not effective.has("script_field") and not effective.def.options.is_empty(): nodes.append({"kind": "choices", "line": effective.def.options[0].line, "options": effective.def.options})
-	_render_nodes(nodes, game, result, 0)
+	_render_nodes(nodes, game, result, 0, value)
 	game.dispose()
 	return result
 
-static func reason(condition: Dictionary, game: Game) -> String:
+## What a condition asks, in the author's words, with what the sample player
+## has now where it weighs a value: "the quest Wren's knife is exactly at asked
+## (now not started) and the player has carving knife". With `unmet`, the parts
+## that hold are left out of a condition whose parts must all hold: what is left
+## is what keeps a response hidden.
+static func reason(text: String, game: Game, workspace: PackWorkspace = null, unmet: bool = false) -> String:
+	var tree := BlockCatalog.condition_tree(text)
+	if unmet and tree.op == "all":
+		var missing: Array = tree.items.filter(func(item: Dictionary) -> bool: return not _holds(item, game))
+		if missing.size() == 1: tree = missing[0]
+		elif not missing.is_empty(): tree = {"op": "all", "items": missing}
+	return _asked(tree, game, workspace, true)
+
+static func _holds(tree: Dictionary, game: Game) -> bool:
+	var condition := Condition.compile(BlockCatalog.condition_text(tree))
+	return not condition.has("error") and Condition.evaluate(condition, game)
+
+static func _asked(tree: Dictionary, game: Game, workspace: PackWorkspace, top: bool) -> String:
+	match str(tree.op):
+		"all", "any":
+			var joined := (" and " if tree.op == "all" else " or ").join(tree.items.map(func(item: Dictionary) -> String: return _asked(item, game, workspace, false)))
+			return joined if top else "(" + joined + ")"
+		"not": return "not (" + _asked(tree.item, game, workspace, true) + ")"
+		"kept": return str(tree.text)
+	var read := BlockCatalog.read_predicate(tree.text)
+	if read.is_empty(): return str(tree.text)
+	var pieces := BlockCatalog.pieces(read.entry, read.slots, workspace)
+	var words := ""
+	for piece: Dictionary in pieces: words += str(piece.get("text", piece.get("label", "")))
+	# A sentence that starts with its own words goes on in small letters; a name keeps its capital.
+	if not pieces.is_empty() and pieces[0].has("text"): words = words.left(1).to_lower() + words.substr(1)
+	return words + _now(str(tree.text), game)
+
+## What the sample player has where a condition weighs a value: " (now 2)".
+static func _now(text: String, game: Game) -> String:
+	var condition := Condition.compile(text)
+	var now: Array[String] = []
 	match str(condition.get("op", "")):
 		"cmp":
-			return "%s %s %s" % [Expr.evaluate(condition.left, game), condition.cmp, Expr.evaluate(condition.right, game)]
-		"truthy": return str(condition.get("path", "Value")) + " = " + str(game.value(condition.get("path", "")))
-		"and", "or": return reason(condition.a, game) + " " + str(condition.op) + " " + reason(condition.b, game)
-		"not": return "not (" + reason(condition.a, game) + ")"
-		_: return StoryCanvas._condition_label(condition)
+			for side: String in ["left", "right"]:
+				var expression: Dictionary = condition.get(side, {})
+				if str(expression.get("op", "")) not in ["num", "text", "bool", "word"]: now.append(_shown(Expr.evaluate(expression, game)))
+		"quest":
+			var stage: Variant = game.value("quest." + str(condition.quest))
+			var stages: Array = game.content.quests.get(str(condition.quest), {}).get("stages", [])
+			if stage == null or str(stage).is_empty(): stage = stages[0] if not stages.is_empty() else ""
+			now.append(_shown(stage))
+		"order": now.append(_shown(game.value(str(condition.path))))
+	now = now.filter(func(value: String) -> bool: return not value.is_empty())
+	return " (now %s)" % " against ".join(now) if not now.is_empty() else ""
 
-static func _render_nodes(nodes: Array, game: Game, result: Array[Dictionary], depth: int) -> bool:
+static func _shown(value: Variant) -> String:
+	if value == null: return "nothing"
+	if value is float and is_equal_approx(value, roundf(value)): return str(int(value))
+	if value is bool: return "yes" if value else "no"
+	return str(value).replace("_", " ")
+
+static func _render_nodes(nodes: Array, game: Game, result: Array[Dictionary], depth: int, workspace: PackWorkspace = null) -> bool:
 	if depth > 12: return true
 	for node: Dictionary in nodes:
 		match str(node.kind):
@@ -164,18 +212,18 @@ static func _render_nodes(nodes: Array, game: Game, result: Array[Dictionary], d
 				for branch: Dictionary in node.branches:
 					var condition := Condition.compile(branch.condition)
 					var eligible: bool = not taken and not condition.has("error") and Condition.evaluate(condition, game)
-					result.append({"kind": "branch", "taken": eligible, "text": branch.condition, "reason": reason(condition, game), "line": branch.line})
+					result.append({"kind": "branch", "taken": eligible, "text": branch.condition, "reason": reason(str(branch.condition), game, workspace), "line": branch.line})
 					if eligible:
 						taken = true
-						stopped = _render_nodes(branch.body, game, result, depth + 1)
-				if not taken and node["else"] is Array: stopped = _render_nodes(node["else"], game, result, depth + 1)
+						stopped = _render_nodes(branch.body, game, result, depth + 1, workspace)
+				if not taken and node["else"] is Array: stopped = _render_nodes(node["else"], game, result, depth + 1, workspace)
 				if stopped: return true
 			"choices":
 				for option: Dictionary in node.options:
 					var condition := Condition.compile(option.condition) if not str(option.condition).is_empty() else {}
 					var eligible: bool = condition.is_empty() or (not condition.has("error") and Condition.evaluate(condition, game))
 					var label := TextTemplate.compile(option.label)
-					result.append({"kind": "response", "text": TextTemplate.plain(game.render(label)) if not label.has("error") else option.label, "available": eligible, "reason": reason(condition, game) if not eligible else "", "line": option.line})
+					result.append({"kind": "response", "text": TextTemplate.plain(game.render(label)) if not label.has("error") else option.label, "available": eligible, "reason": reason(str(option.condition), game, workspace, true) if not eligible else "", "line": option.line})
 				return true
 			"page_break":
 				result.append({"kind": "boundary", "text": "Continue…", "line": node.line})
@@ -214,7 +262,7 @@ func refresh() -> void:
 					output.add_child(image)
 			continue
 		var text: String = entry.get("text", "Picture: " + str(entry.get("image", "")))
-		if entry.kind == "response": text = "› " + text + (" · Hidden because: " + str(entry.reason) if not entry.available else "")
+		if entry.kind == "response": text = "› " + text + (" · Hidden unless " + str(entry.reason) if not entry.available else "")
 		var button := Button.new()
 		button.text = text
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT

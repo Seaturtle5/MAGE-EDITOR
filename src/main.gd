@@ -287,7 +287,7 @@ func _build_ui() -> void:
 	bar.add_child(save_state)
 	side_toggle = _button("☰", _toggle_side_panel, "Show or hide the lists of saved values and problems.")
 	bar.add_child(side_toggle)
-	var settings := _button("⚙", func() -> void: settings_panel.popup(Rect2i(Vector2i(get_window().size.x - 330, 52), Vector2i(310, 0))), "Appearance, interface size and technical views.")
+	var settings := _button("⚙", func() -> void: settings_panel.popup(Rect2i(Vector2i(int(AuthoringLayout.room(get_window()).x) - 330, 52), Vector2i(310, 0))), "Appearance, interface size and technical views.")
 	bar.add_child(settings)
 	settings_panel = PopupPanel.new()
 	add_child(settings_panel)

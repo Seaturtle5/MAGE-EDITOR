@@ -66,10 +66,19 @@ const WORDS := {
 	"direction": ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest", "up", "down", "inside", "outside"],
 	"act": ["vaginal", "anal", "oral_cock", "oral_pussy", "vaginal_toy", "anal_toy", "oral_toy", "stroking", "facial", "frottage", "grinding", "spanking", "other"],
 	"stat": ["humanity", "libido", "morale", "score", "xp", "hunger", "thirst", "hp", "strength", "dexterity", "stamina", "charisma", "intelligence", "perception"],
-	"time_slot": ["day", "night", "early morning", "morning", "midday", "afternoon", "evening", "early night", "night time", "late night"],
 	"adjective": ["male", "female", "herm", "neuter", "naked", "pure", "companion", "tamed", "here", "resolved", "active", "pregnant", "captive", "fighting", "in an event", "male preferred", "female preferred", "herm preferred", "barecrotch", "barechest", "barefoot", "virgin", "anal virgin", "oral virgin", "explorable", "locked", "unlocked", "dead", "imprisoned", "gone"],
 	"cause": ["dead", "imprisoned", "left"],
 }
+
+## The times of day a condition can ask for: day, night and the engine's own
+## times in the order of the day. The game's check refuses any other word.
+static func time_words() -> Array:
+	var out: Array = ["day", "night"]
+	var times: Array = Game.TIME_SLOTS.duplicate()
+	times.reverse()
+	for time: String in times:
+		if time not in out: out.append(time)
+	return out
 
 const ACTIONS := [
 	# Memory: flags, counters, texts, times, stages.

@@ -1,8 +1,10 @@
 class_name ContentActions
-extends Node
+extends Control
 ## What an author can do with a whole piece of content: see where it is used,
 ## rename it everywhere, duplicate it, delete it knowing the consequences,
 ## and wire a quest's stages to stories.
+## It draws nothing itself. It is a control so that its windows take the
+## editor's theme: a window under a plain node gets the engine's own.
 
 signal changed(row: Dictionary)
 signal removed
@@ -36,6 +38,7 @@ var replace_list: Tree
 var replace_note: Label
 
 func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	uses_dialog = AcceptDialog.new()
 	uses_dialog.title = "Where is this used?"
 	uses_dialog.ok_button_text = "Close"
@@ -125,14 +128,16 @@ func find_and_replace() -> void:
 		body.add_child(AuthoringLayout.label("Only the words players read are searched: story text, names, descriptions and responses. Actions, conditions and IDs stay as they are.", 13, true))
 		var grid := GridContainer.new()
 		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 10)
 		body.add_child(grid)
-		grid.add_child(AuthoringLayout.label("Find", 14))
+		grid.add_child(_field_name("Find"))
 		replace_find = LineEdit.new()
-		replace_find.custom_minimum_size.x = 420
+		replace_find.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		replace_find.text_changed.connect(func(_text: String) -> void: _refresh_replace())
 		grid.add_child(replace_find)
-		grid.add_child(AuthoringLayout.label("Replace with", 14))
+		grid.add_child(_field_name("Replace with"))
 		replace_with = LineEdit.new()
+		replace_with.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		replace_with.text_changed.connect(func(_text: String) -> void: _refresh_replace())
 		grid.add_child(replace_with)
 		var options := HBoxContainer.new()
@@ -174,6 +179,14 @@ func find_and_replace() -> void:
 	_refresh_replace()
 	AuthoringLayout.popup(replace_dialog, Vector2i(760, 540))
 	replace_find.grab_focus()
+
+## The name beside a field: one line. A wrapping label in a narrow column is
+## broken one letter to a line and makes its row as tall as the word is long.
+func _field_name(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 14)
+	return label
 
 func _refresh_replace() -> void:
 	replace_list.clear()

@@ -1536,7 +1536,7 @@ func _show_badges() -> void:
 			if entry.kind == "branch" and int(entry.line) == line:
 				label.text = "✓ taken" if entry.taken else "✗ skipped"
 				label.theme_type_variation = "GoodLabel" if entry.taken else "MutedLabel"
-				label.tooltip_text = "For the sample player in the preview: " + str(entry.reason)
+				label.tooltip_text = "For the sample player in the preview. Asked: " + str(entry.reason)
 
 # ------------------------------------------------------------------ writing
 

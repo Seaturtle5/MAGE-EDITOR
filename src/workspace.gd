@@ -1311,6 +1311,7 @@ func _words_in(list: String, writable: bool) -> Dictionary:
 ## Words already used in the loaded packs, to suggest where the engine takes any word.
 ## The other packs are read once; the working pack again after a change.
 func known_words(list: String) -> Array:
+	if list == "time_slot": return BlockCatalog.time_words()
 	if BlockCatalog.WORDS.has(list): return BlockCatalog.WORDS[list]
 	if _reference_words_key != _reference_cache_key:
 		_reference_words.clear()

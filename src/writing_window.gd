@@ -7,7 +7,9 @@ extends Window
 ## The orders a variation can go through, in the author's words.
 const ORDERS := [["at random", "A different one each time"], ["cycling", "One after the other, then from the start"], ["stopping", "One after the other, then the last one stays"], ["sticky", "One is picked the first time and kept"]]
 ## Words about the player's body: what the menu says, and what is inserted.
-const BODY_WORDS := [["Kind of body (wolf, human…)", "[body type of player]"], ["A word for the body (sleek, burly…)", "[body descriptor of player]"], ["Species", "[species of player]"], ["Head", "[head of player]"], ["Cock", "[cock of player]"], ["Cock size", "[cock size of player]"], ["Balls", "[balls of player]"], ["Cunt size", "[cunt size of player]"], ["Breast size", "[breast size of player]"], ["Cup size", "[cup size]"]]
+## Only words the engine itself knows, so they are read in every game; what a
+## game's packs add is offered under Insert, as a text kept for reuse.
+const BODY_WORDS := [["Kind of body (wolf, human…)", "[body type of player]"], ["A word for the body (sleek, burly…)", "[body descriptor of player]"], ["Species", "[species of player]"], ["Head, as its form describes it", "[head description]"], ["Skin", "[skin]"], ["Tail, as its form describes it", "[tail description]"], ["Cock", "[cock of player]"], ["Cock size", "[cock size of player]"], ["Cup size", "[cup size]"]]
 const WIDE := 860
 
 var workspace: PackWorkspace
