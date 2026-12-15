@@ -6,6 +6,8 @@ The editor for games made with [MAGE](https://github.com/Seaturtle5/MAGE), the M
 
 **It is young.** Every kind of content the engine runs can be made and changed here, and it has been tried on a game of sixty packs, but few authors have used it yet. It has been run on Linux; the Windows program is built on Linux and has not been tried by us on Windows. What is still missing is listed under [Not finished](#not-finished).
 
+**The guide.** [Using the editor](docs/MAGE-using-the-editor-1.0.3.3.pdf) is a PDF of 52 pages with pictures: the window, the way of working from an empty pack to a built game, and tips. It is made for version 1.0.3.3, the editor as it is in this repository; the 1.0.3.2 download is older, and its story board works differently.
+
 ## Contents
 
 - [What it does](#what-it-does)
