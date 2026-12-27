@@ -101,6 +101,35 @@ static func sample_values(sample: Dictionary) -> Dictionary:
 		values["player.cunts"] = 1 if sex in ["female", "herm"] else 0
 	if int(sample.get("level", 1)) > 1: values["player.level"] = int(sample.level)
 	for key: String in sample.get("values", {}): values[key] = sample.values[key]
+	values.merge(supporter_values(str(sample.get("supporter", ""))))
+	return values
+
+## What can be tried as a supporter: nothing when the packs keep nothing for
+## supporters, else no supporter (""), a supporter ("*") and each tier the
+## working pack names.
+static func supporter_kinds(workspace: PackWorkspace) -> Array[String]:
+	var kinds: Array[String] = []
+	var tiers: Array[String] = []
+	var any := not str(workspace.preview_content().branding().get("patreon service", "")).is_empty() if not workspace.target.is_empty() else false
+	var named := RegEx.create_from_string("supporter\\.tier is (?:not )?\"([^\"\\n]+)\"|\"([^\"\\n]+)\" is (?:not )?listed in supporter\\.tiers")
+	for path: String in workspace.documents:
+		var doc: PackDocument = workspace.documents[path]
+		if not doc.writable or "supporter." not in doc.text: continue
+		any = true
+		for found: RegExMatch in named.search_all(doc.text):
+			var tier := found.get_string(1) + found.get_string(2)
+			if tier not in tiers: tiers.append(tier)
+	if any:
+		tiers.sort()
+		kinds.append_array(["", "*"])
+		kinds.append_array(tiers)
+	return kinds
+
+## The values that make the player such a supporter (they count only with --debug).
+static func supporter_values(kind: String) -> Dictionary:
+	if kind.is_empty(): return {}
+	var values := {"supporter.signed_in": true, "supporter.active": true, "supporter.amount": 1000000, "supporter.lifetime": 1000000}
+	if kind != "*": values["supporter.tier"] = kind
 	return values
 
 ## What a sample player does before the story plays, as --do options: the
@@ -147,6 +176,8 @@ func arguments(workspace: PackWorkspace, begin: Dictionary, play: String = "", s
 	if begin.has("scenario"): args.append_array(["--scenario", str(begin.scenario)])
 	else: args.append_array(["--start", str(begin.start)])
 	if not play.is_empty(): args.append_array(["--play", play])
+	# Only a game in debug mode takes what is said of a supporter here.
+	if not str(sample.get("supporter", "")).is_empty(): args.append("--debug")
 	var values := sample_values(sample)
 	for key: String in values:
 		var value: Variant = values[key]

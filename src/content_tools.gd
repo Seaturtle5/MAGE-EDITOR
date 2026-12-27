@@ -108,7 +108,9 @@ static func rename_plan(workspace: PackWorkspace, row: Dictionary, new_id: Strin
 	var plan: Array[Dictionary] = []
 	var old: String = row.def.id
 	var type: String = row.def.type
-	var token := RegEx.create_from_string("(?<![a-z0-9_.-])" + old.replace(".", "\\.") + "(?![a-z0-9_-])")
+	# A condition reads a cheat as "cheat.<its ID>.on" and "cheat.<its ID>.used".
+	var before := "(?:(?<![a-z0-9_.-])|(?<=(?<![a-z0-9_.-])cheat\\.))" if type == "cheat" else "(?<![a-z0-9_.-])"
+	var token := RegEx.create_from_string(before + old.replace(".", "\\.") + "(?![a-z0-9_-])")
 	var header := RegEx.create_from_string("^(==\\s+(?:extend\\s+|replace\\s+)?([a-z_]+)\\s+)(\\S+)(.*)$")
 	var paths: Array = workspace.documents.keys()
 	paths.sort()

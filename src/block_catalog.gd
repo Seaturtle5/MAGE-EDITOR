@@ -16,7 +16,7 @@ extends RefCounted
 const CATEGORY_ICONS := {
 	"Memory": "🔢", "Items": "🎒", "Places": "📍", "People": "👤", "Companions": "🐾", "Health": "❤",
 	"Events": "⚡", "Quests": "🏁", "Body": "🧬", "Creatures": "♞", "Fights": "⚔", "Intimacy": "♥",
-	"Pregnancy": "🍼", "Time": "⏳", "Lists": "☰", "Ask": "✎", "Endings": "✦", "Chance": "🎲", "World": "🧭",
+	"Pregnancy": "🍼", "Time": "⏳", "Lists": "☰", "Ask": "✎", "Endings": "✦", "Chance": "🎲", "World": "🧭", "Supporters": "🔑",
 }
 
 const CONTEXT_REASONS := {
@@ -32,6 +32,7 @@ const CONTEXT_REASONS := {
 const CHOICES := {
 	"is": [["is", "is"], ["is not", "is not"]],
 	"are": [["are", "are"], ["are not", "are not"]],
+	"holds": [["is", "has"], ["is not", "does not have"]],
 	"has": [["has", "has"], ["does not have", "does not have"]],
 	"cmp": [[">=", "at least"], [">", "more than"], ["=", "exactly"], ["!=", "anything but"], ["<", "less than"], ["<=", "at most"]],
 	"set_how": [["=", "becomes"], ["+", "goes up by"], ["-", "goes down by"]],
@@ -97,6 +98,10 @@ const ACTIONS := [
 	["set.calc", "Memory", "Set {value} to {to}", "{value:value} = {to:expr}", "calculate formula copy value", "", "Set a value from another value or a calculation."],
 	["change.add", "Memory", "{value} goes up by {amount}", "{value:value.number} + {amount:amount=1}", "raise add increase counter trust romance love relationship plus more"],
 	["change.sub", "Memory", "{value} goes down by {amount}", "{value:value.number} - {amount:amount=1}", "lower subtract decrease counter minus less"],
+	["change.boost", "Memory", "{value} gets a boost of {amount}", "{value:value.number} boost {amount:amount=1}", "raise boost feat more less counter libido", "", "Like “goes up by”, but the value's own rule says what it comes to: a feat can make it more or less. For a value without such a rule it is the same."],
+	["change.loss", "Memory", "{value} takes a loss of {amount}", "{value:value.number} loss {amount:amount=1}", "lower loss feat more less counter libido", "", "Like “goes down by”, but the value's own rule says what it comes to: a feat can make it more or less. For a value without such a rule it is the same."],
+	["stat.boost", "Health", "The player's {stat} gets a boost of {amount}", "{stat:word.stat} boost {amount:amount=1}", "libido boost raise feat", "", "Like “goes up by”, but the value's own rule says what it comes to: a feat can make it more or less."],
+	["stat.loss", "Health", "The player's {stat} takes a loss of {amount}", "{stat:word.stat} loss {amount:amount=1}", "libido loss lower feat", "", "Like “goes down by”, but the value's own rule says what it comes to: a feat can make it more or less."],
 	["stat.add", "Health", "The player's {stat} goes up by {amount}", "{stat:word.stat} + {amount:amount=1}", "humanity libido morale score xp experience raise"],
 	["stat.sub", "Health", "The player's {stat} goes down by {amount}", "{stat:word.stat} - {amount:amount=1}", "humanity libido morale score lower"],
 	["shift_time", "Time", "Move the time {value} {direction} by {turns} turns", "{value:value.time} {direction:earlier|later} by {turns:expr=2} {_s:turns|turn}", "time shift earlier later"],
@@ -144,6 +149,8 @@ const ACTIONS := [
 	["feat.remove", "People", "The player loses the feat {feat}", "feat - {feat:feat}", "feat remove lose perk"],
 	["choose_feat", "People", "The player chooses a feat from {group}", "choose feat {group:word.feat_group}", "feat choose pick perk"],
 	["character_image", "People", "{who}'s picture becomes {image}", "character {who:character} image {image:image}", "portrait picture image change character"],
+	["place_image", "Places", "The picture of {place} becomes {image}", "place {place:location} image {image:image}", "place location picture image change"],
+	["open_cheats", "World", "Open the Cheats window[ at the tab {tab}]", "open cheats[ at {tab:text}]", "cheats window open tab menu", "", "It opens once the story is over. Without a tab it opens at the first."],
 	["character_pronouns", "People", "Refer to {who} as {pronouns}", "character {who:character} pronouns {pronouns:he|she|they|it|by body|default}", "pronouns he she they character"],
 	["check_level", "People", "Check for a level up now", "check level", "level up experience"],
 	["set_level", "World", "Set the content level {level} to {option}", "level {level:level} = {option:option}", "content level setting preference"],
@@ -286,6 +293,7 @@ const ACTIONS := [
 	["ending", "Endings", "End the game now with {ending}", "ending {ending:ending}", "ending game over finish epilogue"],
 	["end_state", "Endings", "The player {state}", "player {state:@end_state}", "die death imprisoned leave game over"],
 	["ending_reason", "Endings", "Give the reason for the ending: {reason}", "ending reason {reason:text}", "ending reason cause"],
+	["closing_line", "Endings", "The game's last line reads: {text}", "closing line: {text:text}", "ending closing last line game over words score", "", "Shown under the ending in place of the game's usual closing line. The last one set counts."],
 	["ending_flag", "Endings", "Set the ending flag {flag}", "ending flag {flag:word.ending_flag}", "ending flag detail"],
 	["exclude_endings", "Endings", "Skip the {type} endings", "exclude {type:word.ending_type} endings", "ending exclude skip"],
 	# Ask the player.
@@ -296,6 +304,15 @@ const ACTIONS := [
 
 const CONDITIONS := [
 	["since", "Time", "{cmp} {turns} turns have passed since {value}", "since {value:value.time} {cmp:@cmp} {turns:int=3} {_s:turns|turn}", "time since passed cooldown turns ago recently", "", "A time that was never recorded counts as long ago."],
+	["truthy.supporter_not", "Supporters", "The player is not a supporter", "not supporter.active", "supporter patreon free player locked"],
+	["truthy.supporter", "Supporters", "The player is a supporter", "supporter.active", "supporter patreon paying member locked gated"],
+	["truthy.signed_in_not", "Supporters", "The player is not signed in with Patreon", "not supporter.signed_in", "supporter patreon sign in"],
+	["truthy.signed_in", "Supporters", "The player is signed in with Patreon", "supporter.signed_in", "supporter patreon sign in"],
+	["value_is.tier", "Supporters", "The supporter's tier {is} {tier}", "supporter.tier {is:@is} \"{tier:quoted}\"", "supporter patreon tier gold silver level", "", "The tier's name as it stands on Patreon. Of several tiers it is the one that costs most."],
+	["listed.tier", "Supporters", "The supporter {holds} the tier {tier}", "\"{tier:quoted}\" {holds:@holds} listed in supporter.tiers", "supporter patreon tier gold silver"],
+	["cmp.supporter_pays", "Supporters", "The supporter's tier costs {cmp} {cents} cents", "supporter.amount {cmp:@cmp} {cents:int=500}", "supporter patreon amount pays dollars month tier", "", "In cents of the money the tiers are priced in: 500 is five dollars."],
+	["truthy.cheat_not", "World", "The cheat {cheat} is off", "not cheat.{cheat:cheat}.on", "cheat off switch"],
+	["truthy.cheat", "World", "The cheat {cheat} is on", "cheat.{cheat:cheat}.on", "cheat on switch"],
 	["truthy.not", "Memory", "{value} is not remembered", "not {value:value.flag}", "not remembered flag no false never"],
 	["truthy", "Memory", "{value} is remembered", "{value:value.flag}", "remembered flag yes true met done"],
 	["cmp", "Memory", "{counter} is {cmp} {number}", "{counter:expr} {cmp:@cmp} {number:expr=3}", "counter number compare at least more less equal trust level health"],
@@ -361,6 +378,9 @@ const CONDITIONS := [
 	["world_has_used_up", "Items", "The player {has} an item that is used up when used", "player {has:@has} an item used up by use", "has item used up consumable carried"],
 ]
 
+## The actions that only read the value they name. Every other one changes it, so what the
+## game alone says (the player's sign-in, whether a cheat is on) is not offered there.
+const READS := ["give.held", "take.held", "infect.held", "transform_part.held", "impregnate.held", "gear_number.held", "world:shift.held", "world:transform_held"]
 static var _built: Dictionary = {}
 static var _rule_cache: Dictionary = {}
 static var _read_cache: Dictionary = {}
@@ -373,6 +393,9 @@ static func all(kind: String = "action") -> Array[Dictionary]:
 		var row := {"id": raw[0], "rule": str(raw[0]).get_slice(".", 0), "kind": kind, "category": raw[1], "sentence": raw[2], "pattern": raw[3],
 			"words": raw[4] if raw.size() > 4 else "", "context": raw[5] if raw.size() > 5 else "", "help": raw[6] if raw.size() > 6 else "", "slots": []}
 		row.regex = _compile(row)
+		if kind == "action" and row.id not in READS:
+			for slot: Dictionary in row.slots:
+				if str(slot.kind).begins_with("value"): slot.writes = true
 		row.icon = CATEGORY_ICONS.get(row.category, "◇")
 		result.append(row)
 	_built[kind] = result
@@ -750,11 +773,18 @@ static func content_label(kind: String, id: String, workspace: PackWorkspace = n
 	return Wording.readable(id)
 
 ## "adam.trust" reads "Adam's trust"; "player.hp" reads "the player's hp".
+## What the player's sign-in with Patreon says.
+const SUPPORTER_WORDS := {"supporter.signed_in": "whether the player is signed in with Patreon", "supporter.active": "whether the player is a supporter",
+	"supporter.tier": "the supporter's tier", "supporter.tiers": "the supporter's tiers (a list)", "supporter.amount": "what the supporter's tier costs, in cents",
+	"supporter.lifetime": "what the supporter has paid in all, in cents"}
+
 static func value_label(path: String, workspace: PackWorkspace = null) -> String:
 	var owner := path.get_slice(".", 0)
 	var key := path.substr(owner.length() + 1).replace("_", " ").replace(".", " ")
 	if owner == "player": return "the player's " + key
 	if owner == "picked": return "the picked " + key
+	if SUPPORTER_WORDS.has(path): return str(SUPPORTER_WORDS[path])
+	if owner == "cheat" and path.get_slice_count(".") == 3: return "whether the cheat %s is on" % content_label("cheat", path.get_slice(".", 1), workspace) if path.ends_with(".on") else "how often the cheat %s was used" % content_label("cheat", path.get_slice(".", 1), workspace)
 	# Values the game itself keeps, named by what they are about.
 	var game_owners := {"check": "the last check's", "rescue": "the rescue's", "game": "the game's", "fight": "this fight's", "examined": "the examined weapon's",
 		"extend": "the extension's", "hunt": "the hunt's", "use": "the item use's", "vore": "the meal's", "shop": "the trade's",

@@ -269,6 +269,7 @@ func _build_list() -> void:
 		show[0].call()
 
 ## When a value the game keeps by itself means something, said beside it in the picker.
+const SUPPORTER_KINDS := {"supporter.active": "flag", "supporter.signed_in": "flag", "supporter.tier": "text", "supporter.tiers": "list", "supporter.amount": "number", "supporter.lifetime": "number"}
 const GAME_VALUE_WORDS := {"anywhere": "kept by the game", "place": "kept by the game: this place", "fight": "kept by the game: in a fight",
 	"captivity": "kept by the game: while the player is held", "pregnancy": "kept by the game: a pregnancy", "child": "kept by the game: the child spoken of",
 	"worn": "kept by the game: what the player wears", "repeat": "kept by the game: a story played several times",
@@ -289,6 +290,13 @@ func _value_picker(kind: String) -> PickerButton:
 		for key: String in keys:
 			if not wanted.is_empty() and str(declared[key].get("kind", "")) != wanted: continue
 			result.append({"value": key, "label": BlockCatalog.value_label(key, workspace), "detail": VALUE_WORDS.get(str(declared[key].get("kind", "")), "value")})
+		# What the player's sign-in says and what cheats keep, each where its kind fits.
+		for path: String in SUPPORTER_KINDS:
+			if wanted in ["", SUPPORTER_KINDS[path]]: result.append({"value": path, "label": BlockCatalog.value_label(path, workspace), "detail": "supporters"})
+		if wanted in ["", "flag", "number"]:
+			for row: Dictionary in workspace.rows_of_type("cheat"):
+				if wanted != "number": result.append({"value": "cheat.%s.on" % row.def.id, "label": BlockCatalog.value_label("cheat.%s.on" % row.def.id, workspace), "detail": "cheats"})
+				if wanted != "flag": result.append({"value": "cheat.%s.used" % row.def.id, "label": BlockCatalog.value_label("cheat.%s.used" % row.def.id, workspace), "detail": "cheats"})
 		if wanted in ["", "number"]:
 			for key: String in Validator.PLAYER_VALUES:
 				if not declared.has("player." + key): result.append({"value": "player." + key, "label": "the player's " + key.replace("_", " ").replace(".", " "), "detail": "player"})
@@ -297,7 +305,10 @@ func _value_picker(kind: String) -> PickerButton:
 			var groups := GameValues.by_group()
 			for group: String in groups:
 				for path: String in groups[group]:
-					if not declared.has(path): result.append({"value": path, "label": BlockCatalog.value_label(path, workspace), "detail": str(GAME_VALUE_WORDS.get(group, "kept by the game"))})
+					if not declared.has(path) and not SUPPORTER_KINDS.has(path): result.append({"value": path, "label": BlockCatalog.value_label(path, workspace), "detail": str(GAME_VALUE_WORDS.get(group, "kept by the game"))})
+		# Where the value is changed, not read, only what can be changed is offered.
+		if spec.get("cheat", false): return result.filter(func(option: Dictionary) -> bool: return CheatSystem.settable_problem(option.value).is_empty())
+		if spec.get("writes", false): return result.filter(func(option: Dictionary) -> bool: return not SUPPORTER_KINDS.has(option.value) and not str(option.value).begins_with("cheat."))
 		return result
 	if not wanted.is_empty() and wanted != "list":
 		button.commands = [{"label": "+ New " + str(VALUE_WORDS[wanted]) + "…", "action": func() -> void: _new_value(button, wanted)}]

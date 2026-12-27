@@ -51,7 +51,9 @@ const HELP := {
 	"priority": ["Arrival priority", "Lower values are checked first.", "Story rules"],
 	"outcomes": ["Event outcomes", "Named results the event's story can record.", "Story rules"],
 	"stages": ["Stages", "Named quest stages or thresholds for this content.", "Story rules"],
-	"done at": ["Finished at", "The stage at which the quest counts as finished.", "Story rules"]
+	"done at": ["Finished at", "The stage at which the quest counts as finished.", "Story rules"],
+	"needs": ["Who it is for", "Everyone, the game's supporters, or whoever a condition holds for. For others it is locked.", "Story rules"],
+	"needs text": ["What it says when it is locked", "The reason the player reads. Without one the game uses its own words.", "Story rules"]
 }
 ## The game's own lines in the rules: when each is said, in plain words (by type, since several
 ## types have a field of the same name).
@@ -146,8 +148,12 @@ const INTERACTIONS := {
 
 static func property(type: String, key: String, kind: String) -> Dictionary:
 	var info: Array = RULE_WORDS.get(type, {}).get(key, HELP.get(key, [key.capitalize(), "", "Advanced"]))
+	# What the Details page calls a field is what the list of properties calls it.
+	var caption: Array = VisualDetails.CAPTIONS.get(type, {}).get(key, [])
+	if caption.size() > 1: info = [caption[0], caption[1], info[2]]
 	if kind in ["script", "menu"] and key != "description":
 		info = INTERACTIONS.get(key, [key.capitalize(), "Write the story for this interaction."])
+		if type == "cheat" and CheatForm.STORIES.has(key): info = CheatForm.STORIES[key]
 		info = [info[0], info[1], "Interactions"]
 	if type == "creature" and key == "infectious":
 		info = ["Infectious in combat", "Whether this creature's attacks can cause infection.", "Body & combat"]

@@ -83,6 +83,14 @@ static func _prose_problem(label: String, value: String) -> String:
 		if TextTemplate.compile(line).has("error"): return "“" + label + "” has brackets the game cannot read. Remove [ and ] or finish them."
 	return ""
 
+## The lines of what an author typed: the empty line between two paragraphs stays, as one.
+static func _passages(text: String) -> Array[String]:
+	var lines: Array[String] = []
+	for line: String in text.strip_edges().split("\n"):
+		var clean := line.strip_edges()
+		if not clean.is_empty() or (not lines.is_empty() and not lines[-1].is_empty()): lines.append(clean)
+	return lines
+
 static func fill(template: Dictionary, answers: Dictionary, workspace: PackWorkspace) -> Dictionary:
 	var values := answers.duplicate()
 	var extra: Array[String] = []
@@ -108,7 +116,7 @@ static func fill(template: Dictionary, answers: Dictionary, workspace: PackWorks
 				var issue := _prose_problem(label, str(response.reply))
 				if not issue.is_empty(): return {"error": issue, "key": question.key}
 				lines.append("* " + str(response.label))
-				for reply_line: String in str(response.reply).split("\n", false): lines.append("    " + reply_line.strip_edges())
+				for reply_line: String in _passages(str(response.reply)): lines.append("    " + reply_line if not reply_line.is_empty() else "")
 				lines.append("    -> " + str(response.ending))
 			value = "\n".join(lines)
 		if kind in CONTENT and not value.is_empty():
@@ -129,6 +137,24 @@ static func fill(template: Dictionary, answers: Dictionary, workspace: PackWorks
 	if str(template.id) == "item":
 		values.consumed = "no" if values.get("category") == "other" else "yes"
 		values.item_reaction = ("~ drink " if values.get("category") == "drink" else "~ eat ") + str(values.get("hunger", "10")) if values.get("category") != "other" else "You use the item."
+	if str(template.id) == "cheat":
+		for key: String in ["name", "tab"]:
+			if "[" in str(values.get(key, "")) or "]" in str(values.get(key, "")): return {"error": "Keep the name to plain words.", "key": key}
+		var parts: Array[String] = []
+		match str(values.acts):
+			"it switches a feat on and off":
+				if str(values.get("feat", "")).is_empty(): return {"error": "Choose the feat it switches.", "key": "feat"}
+				parts.append("feat: " + str(values.feat))
+			"it is a switch my stories ask about": parts.append("switch: yes")
+			_:
+				if str(values.get("text", "")).is_empty(): return {"error": "Write what the player reads when it is pressed.", "key": "text"}
+				parts.append("play:")
+				for line: String in _passages(str(values.text)): parts.append("    " + line if not line.is_empty() else "")
+		if int(str(values.get("cost", "0"))) > 0: parts.append("score: -" + str(int(str(values.cost))))
+		if values.get("who") == "supporters of the game": parts.append("needs: " + LockRow.SUPPORTERS)
+		values.cheat_lines = "\n".join(parts)
+		var told := _passages(str(values.get("description", "")))
+		values.description_lines = "description:" + (" " + told[0] if told.size() == 1 else "".join(told.map(func(line: String) -> String: return "\n    " + line if not line.is_empty() else "\n")))
 	# Fight abilities: what the button does, how often, for whom; a lasting effect's lines.
 	for key: String in ["button", "name"]:
 		if values.has("does") and ("[" in str(values.get(key, "")) or "]" in str(values.get(key, "")) or " -- " in str(values.get(key, ""))): return {"error": "Keep what the button says to plain words.", "key": key}
@@ -155,7 +181,8 @@ static func fill(template: Dictionary, answers: Dictionary, workspace: PackWorks
 	if values.has("lasting"):
 		var amount := str(values.get("amount", "5"))
 		var told: Array[String] = []
-		for line: String in str(values.get("text", "")).split("\n", false): told.append("    " + line.strip_edges())
+		if not str(values.get("text", "")).is_empty():
+			for line: String in _passages(str(values.text)): told.append("    " + line if not line.is_empty() else "")
 		var parts: Array[String] = []
 		var each: Array[String] = told.duplicate()
 		match str(values.lasting):
@@ -169,7 +196,7 @@ static func fill(template: Dictionary, answers: Dictionary, workspace: PackWorks
 		var closing := str(values.get("ends", "")).strip_edges()
 		if not closing.is_empty():
 			var last: Array[String] = []
-			for line: String in closing.split("\n", false): last.append("    " + line.strip_edges())
+			for line: String in _passages(closing): last.append("    " + line if not line.is_empty() else "")
 			parts.append("ends:\n" + "\n".join(last))
 		values.effect_lines = "\n".join(parts)
 	var parsed := FscParser.parse(template.source.replace("{{id}}", "draft"), "")
@@ -213,11 +240,15 @@ static func fill(template: Dictionary, answers: Dictionary, workspace: PackWorks
 static func _add_to(workspace: PackWorkspace, row: Dictionary, body: String) -> String:
 	var groups: Array = []
 	for line: String in body.split("\n"):
-		if line.strip_edges().is_empty(): continue
+		if line.strip_edges().is_empty():
+			# An empty line parts two paragraphs.
+			if not groups.is_empty() and not groups[-1][2].is_empty(): groups[-1][2].append("")
+			continue
 		if not line.begins_with(" ") and not line.begins_with("\t"): groups.append([line.get_slice(":", 0).strip_edges(), line, []])
 		elif groups.is_empty(): return "The template adds lines without a field."
 		else: groups[-1][2].append(line)
 	for group: Array in groups:
+		while not group[2].is_empty() and str(group[2][-1]).is_empty(): group[2].pop_back()
 		var current := workspace.find_row(row.doc.path, row.def.type, row.def.id, row.def.mode, row.get("ordinal", 0))
 		if current.is_empty(): return "The content to add to is no longer there."
 		var doc: PackDocument = current.doc

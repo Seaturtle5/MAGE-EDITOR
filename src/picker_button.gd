@@ -14,6 +14,8 @@ var value := ""
 var placeholder := "Choose…"
 ## Offer the typed words themselves when nothing in the list matches.
 var allow_typing := false
+## Whether the small words beside a choice are searched too.
+var search_details := true
 var workspace: PackWorkspace
 var drop_kinds: Array = []
 var panel: PopupPanel
@@ -84,7 +86,7 @@ func fill() -> void:
 	var query := search.text.strip_edges().to_lower()
 	var total := 0
 	for option: Dictionary in choices():
-		if not query.is_empty() and query not in (str(option.label) + " " + str(option.value) + " " + str(option.get("detail", ""))).to_lower(): continue
+		if not query.is_empty() and query not in (str(option.label) + " " + str(option.value) + (" " + str(option.get("detail", "")) if search_details else "")).to_lower(): continue
 		total += 1
 		if shown.size() >= 150: continue
 		shown.append(option)

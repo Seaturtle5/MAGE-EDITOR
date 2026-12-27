@@ -1104,6 +1104,8 @@ func require_content(type: String, id: String) -> String:
 	return ""
 
 func require_value(path: String) -> String:
+	# Whether a cheat is on, and how often it was used, are read from the cheat.
+	if path.begins_with("cheat.") and path.get_slice_count(".") > 2: return require_content("cheat", path.trim_prefix("cheat.").get_basename())
 	var declaration: Dictionary = preview_content().values.get(path, {})
 	var folder := owner(str(declaration.get("path", "")))
 	if folder.is_empty() or folder == target: return ""
@@ -1365,6 +1367,11 @@ func _block_words(block: String) -> Dictionary:
 			if not out.words.has(word): out.words[word] = [at]
 			elif out.words[word][-1] != at: out.words[word].append(at)
 			any = true
+			# "cheat.tonic.on" reads the cheat tonic.
+			if word.begins_with("cheat.") and word.get_extension() in ["on", "used"] and word.get_slice_count(".") > 2:
+				var cheat := word.trim_prefix("cheat.").get_basename()
+				if not out.words.has(cheat): out.words[cheat] = [at]
+				elif out.words[cheat][-1] != at: out.words[cheat].append(at)
 		if any: out.lines.append([index, clean])
 	if _use_blocks.size() > 60000: _use_blocks.clear()
 	_use_blocks[block] = out

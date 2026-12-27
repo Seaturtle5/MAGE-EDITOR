@@ -5,6 +5,7 @@ const GROUPS := {
 	"Items": ["item"], "Characters": ["character"], "Creatures": ["creature", "form"],
 	"Places": ["location", "zone", "region", "door"], "Quests": ["quest"],
 	"Rules": ["values", "condition", "meter", "heat", "captivity", "feat", "ending", "tag", "filter", "level", "interest"],
+	"Cheats": ["cheat", "cheat_tab", "cheat_rules"],
 	"Other": [], "Pack": ["pack"], "Files": []
 }
 
@@ -115,7 +116,7 @@ var help_button: Button
 var compact := false
 var create_button: Button
 const SCALES := [90, 100, 110, 125, 150]
-const GROUP_ICONS := {"Events": "⚡", "Stories": "💬", "Items": "🎒", "Characters": "👤", "Creatures": "⚔", "Places": "📍", "Quests": "🏁", "Rules": "🔢", "Other": "…", "Pack": "📦", "Files": "🗎"}
+const GROUP_ICONS := {"Events": "⚡", "Stories": "💬", "Items": "🎒", "Characters": "👤", "Creatures": "⚔", "Places": "📍", "Quests": "🏁", "Rules": "🔢", "Cheats": "🎮", "Other": "…", "Pack": "📦", "Files": "🗎"}
 
 func _ready() -> void:
 	get_window().title = "MAGE:EDITOR"
@@ -901,6 +902,7 @@ func _fill_play_menu() -> void:
 		add.call("Play from the start: " + Wording.title(scenarios[index]), {"scenario": scenarios[index].def.id}, "")
 	if scenarios.is_empty() and play_choices.is_empty():
 		add.call("Start in a place of your pack", {"start": Playtest.place_for(workspace, {})}, "")
+	_fill_play_as(popup)
 	if playtest.running():
 		popup.add_separator()
 		popup.add_item("Stop the game", 1000)
@@ -919,7 +921,25 @@ func _fill_play_menu() -> void:
 	popup.add_item("The game opens in its own window, with its own saves.", 1001)
 	popup.set_item_disabled(popup.item_count - 1, true)
 
+## Who the game takes the player for, where a pack keeps something for supporters.
+var play_as := ""  ## "" as they are, "*" a supporter, or a tier's name
+var play_as_choices: Array[String] = []
+
+func _fill_play_as(popup: PopupMenu) -> void:
+	play_as_choices = Playtest.supporter_kinds(workspace)
+	if play_as not in play_as_choices: play_as = ""
+	if play_as_choices.is_empty(): return
+	popup.add_separator()
+	for index in play_as_choices.size():
+		var kind := play_as_choices[index]
+		popup.add_radio_check_item("Play as someone who is not a supporter" if kind.is_empty() else "Play as a supporter" if kind == "*" else "Play as a supporter of the tier " + kind, 3000 + index)
+		popup.set_item_checked(popup.item_count - 1, kind == play_as)
+
 func _play_chosen(id: int) -> void:
+	if id >= 3000 and id - 3000 < play_as_choices.size():
+		play_as = play_as_choices[id - 3000]
+		_set_status("▶ Play now starts the game for someone who is not a supporter." if play_as.is_empty() else "▶ Play now starts the game for a supporter%s, as if they had signed in." % ("" if play_as == "*" else " of the tier " + play_as))
+		return
 	if id == 1000:
 		playtest.stop()
 		_set_status("The game was stopped.")
@@ -940,6 +960,9 @@ func _play(begin: Dictionary, play: String = "") -> void:
 	if not _entries_ready(): return
 	var preview := story_editor.preview
 	var sample := {"sex": ["female", "male", "herm", "neuter"][preview.sample.selected], "form": preview.sample_form, "level": preview.sample_level, "values": preview.overrides} if not play.is_empty() else {}
+	# The packs may no longer keep anything for such a supporter: the menu does not offer it then, and it does not count.
+	if not play_as.is_empty() and play_as not in Playtest.supporter_kinds(workspace): play_as = ""
+	if not play_as.is_empty(): sample.supporter = play_as
 	var error := playtest.run(workspace, begin, play, sample)
 	# The way the game went before is no longer the last one.
 	if story_canvas != null: story_canvas.read_played()
@@ -1176,6 +1199,7 @@ func _open_target(path: String) -> void:
 	if not error.is_empty():
 		_show_error(error)
 		return
+	play_as = ""
 	selected.clear()
 	for row: Dictionary in workspace.rows:
 		if row.doc.writable and row.def.type == "scene":
@@ -1811,7 +1835,9 @@ func _set_new_type(type: String) -> void:
 		"location": "Create a place the player can visit.",
 		"quest": "Track the stages of an ongoing story.",
 		"condition": "Create temporary attribute bonuses, then apply them from a story or item for a chosen number of turns.",
-		"values": "Create flags and values to remember story progress."
+		"values": "Create flags and values to remember story progress.",
+		"cheat": "Something for the game's Cheats window. Choose its tab and what it does on its Details page.",
+		"cheat_tab": "A tab of the Cheats window, with its place among the others and who may use it."
 	}
 	new_help.text = descriptions.get(type, "Create content in your working pack.")
 	_refresh_new_summary()

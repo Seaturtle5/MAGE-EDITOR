@@ -13,6 +13,20 @@ const GUIDANCE := {
 	"List": "Remember an ordered collection. Separate starting entries with commas, or leave it empty."
 }
 
+## Lines a number may have under it: [field, what it is, what it is for].
+const MORE := [
+	["when raised", "Said when it goes up", "Takes the place of the game's short notice. [change.amount] is by how much, [name of change.owner] whose it is."],
+	["when lowered", "Said when it goes down", "The same for going down."],
+	["boost", "What a boost comes to", "A calculation for the action “gets a boost of …”: change.amount is the number asked for. A feat can make it more, such as change.amount + feat.lucky * 2."],
+	["loss", "What a loss comes to", "The same for the action “takes a loss of …”."],
+]
+
+var more: Array = []        ## the lines under the declaration as they stand, without the declaration's own indent
+var more_inputs: Dictionary = {}  ## field -> its LineEdit
+var more_box: VBoxContainer
+var more_fields: VBoxContainer  ## the inputs, for a number
+var more_idle: VBoxContainer  ## what is written, for any other kind
+var more_open: CheckButton
 var name_input: LineEdit
 var types: HFlowContainer
 var initial: LineEdit
@@ -29,8 +43,9 @@ var touched := false
 var active_kind := ""
 var configuring := true
 
-func configure(value_name: String, spec: String, writable: bool) -> void:
+func configure(value_name: String, spec: String, writable: bool, under: Array = []) -> void:
 	original_spec = spec
+	more = under.duplicate()
 	name_input = LineEdit.new()
 	name_input.text = value_name
 	name_input.placeholder_text = "Value name, e.g. visits or met_guide"
@@ -59,6 +74,7 @@ func configure(value_name: String, spec: String, writable: bool) -> void:
 	combat_limit.disabled = not writable
 	bounds.add_child(combat_limit)
 	combat_maximum = _number_input("Highest value during fights", writable)
+	_build_more(writable)
 	minimum.text = "0"
 	maximum.text = "100"
 	combat_maximum.text = "100"
@@ -102,6 +118,109 @@ func configure(value_name: String, spec: String, writable: bool) -> void:
 	configuring = false
 	_refresh()
 
+## The value's own words and rules, under a switch: most values have none. They
+## count for a number only; another kind shows what is written, to be kept or taken out.
+func _build_more(writable: bool) -> void:
+	more_open = CheckButton.new()
+	more_open.text = "Words and rules of its own"
+	more_open.button_pressed = more.any(func(line: String) -> bool: return not line.strip_edges().is_empty())
+	add_child(more_open)
+	more_box = VBoxContainer.new()
+	add_child(more_box)
+	more_fields = VBoxContainer.new()
+	more_box.add_child(more_fields)
+	var shown: Array[int] = []
+	for entry: Array in MORE:
+		var at := _more_at(entry[0])
+		var whole := at < 0 or _more_end(at) == at + 1
+		more_fields.add_child(AuthoringLayout.label(entry[1], 14))
+		var input := LineEdit.new()
+		input.editable = writable and whole
+		input.text = _more_value(at, entry[0])
+		if not whole: input.placeholder_text = "Written on several lines: kept as it is"
+		input.placeholder_text = input.placeholder_text if not input.placeholder_text.is_empty() else "Not set"
+		input.tooltip_text = entry[2]
+		input.text_changed.connect(func(_text: String) -> void:
+			if not configuring: edited.emit())
+		more_fields.add_child(input)
+		more_fields.add_child(AuthoringLayout.label(entry[2], 13, true))
+		if whole: more_inputs[entry[0]] = input
+		if at >= 0: shown.append(at)
+	var kept: Array[String] = []
+	var all: Array[String] = []
+	for index in more.size():
+		var line := str(more[index]).strip_edges()
+		if line.is_empty(): continue
+		all.append(line)
+		if index not in shown: kept.append(line)
+	if not kept.is_empty(): more_fields.add_child(AuthoringLayout.label("Kept as written: " + "; ".join(kept), 13, true))
+	more_idle = VBoxContainer.new()
+	more_box.add_child(more_idle)
+	if not all.is_empty():
+		more_idle.add_child(AuthoringLayout.label("Kept as written: %s. What is said and worked out when a value goes up or down counts for a number only." % "; ".join(all), 13, true))
+		var remove := Button.new()
+		remove.text = "Remove these lines"
+		remove.disabled = not writable
+		remove.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		remove.pressed.connect(func() -> void:
+			more.clear()
+			for field: String in more_inputs: more_inputs[field].text = ""
+			more_open.button_pressed = false
+			_refresh()
+			edited.emit())
+		more_idle.add_child(remove)
+	more_open.toggled.connect(func(_on: bool) -> void: _refresh())
+
+## Where one of these fields stands among the lines, or -1. The game reads them
+## however far in they stand.
+func _more_at(field: String) -> int:
+	for index in more.size():
+		if str(more[index]).strip_edges().begins_with(field + ":"): return index
+	return -1
+
+func _more_value(at: int, field: String) -> String:
+	return str(more[at]).strip_edges().substr(field.length() + 1).strip_edges() if at >= 0 else ""
+
+static func _lead(line: String) -> String:
+	return line.left(line.length() - line.lstrip(" \t").length())
+
+## The line after a field and all that stands deeper under it.
+func _more_end(at: int) -> int:
+	var end := at + 1
+	while end < more.size() and not str(more[end]).strip_edges().is_empty() and _lead(more[end]).length() > _lead(more[at]).length(): end += 1
+	return end
+
+## The lines to write under the declaration: what was there, with what was changed
+## here, as far in as the lines there are.
+func more_lines() -> Array[String]:
+	var result: Array[String] = []
+	var number := selected_kind() == "Number"
+	var lead := "    "
+	for line: String in more:
+		if not line.strip_edges().is_empty():
+			lead = _lead(line)
+			break
+	var written: Dictionary = {}
+	for index in more.size():
+		var line: String = more[index]
+		var left_out := false
+		for field: String in more_inputs:
+			if not number or index != _more_at(field): continue
+			written[field] = true
+			var text: String = more_inputs[field].text.strip_edges()
+			if text.is_empty(): left_out = true
+			elif text != _more_value(index, field): line = _lead(line) + field + ": " + text
+		if not left_out: result.append(line)
+	if not number: return result
+	var end := result.size()
+	while end > 0 and result[end - 1].strip_edges().is_empty(): end -= 1
+	for field: String in more_inputs:
+		var text: String = more_inputs[field].text.strip_edges()
+		if written.has(field) or text.is_empty(): continue
+		result.insert(end, "%s%s: %s" % [lead, field, text])
+		end += 1
+	return result
+
 func _number_input(title: String, writable: bool) -> LineEdit:
 	var line := VBoxContainer.new()
 	line.add_child(AuthoringLayout.label(title, 14))
@@ -138,6 +257,10 @@ func _refresh() -> void:
 	initial_label.text = {"Number": "Starting number", "Text": "Starting words", "States": "Possible states (starting state first)", "List": "Starting entries"}.get(kind, "")
 	initial.placeholder_text = {"Number": "Starting number (0 if empty)", "Text": "Starting words (optional)", "States": "e.g. unknown, introduced, trusted", "List": "e.g. apple, bread (optional)"}.get(kind, "")
 	bounds.visible = kind == "Number"
+	more_open.visible = kind == "Number" or more.any(func(line: String) -> bool: return not line.strip_edges().is_empty())
+	more_box.visible = more_open.visible and more_open.button_pressed
+	more_fields.visible = kind == "Number"
+	more_idle.visible = kind != "Number"
 	minimum.get_parent().visible = limited.button_pressed
 	maximum.get_parent().visible = limited.button_pressed
 	combat_limit.visible = limited.button_pressed

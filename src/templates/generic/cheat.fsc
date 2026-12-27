@@ -1,0 +1,21 @@
+// title: A cheat
+// about: A line in the game's Cheats window: a button, or a switch.
+// kind: cheat
+// order: 10
+// opens: play
+// next: Next: open the game with ▶ Play and choose Cheats in its menu, or press F2. More about it (once in a game, a number to pick, a condition) is on its Details page.
+// step: The cheat
+// question: name|Name|name||As the player reads it, such as A Helping Hand.
+// question: description|What does the player read about it?|prose|A little help.|
+// question: tab|Which tab does it stand on?|name|General|Any name. Cheats with the same tab stand together, whatever pack they are in.
+// step: What it does
+// question: acts|What does it do?|choice:something happens when it is pressed,it switches a feat on and off,it is a switch my stories ask about|something happens when it is pressed|A number for the player to pick, and other kinds, are on its Details page afterwards.
+// question: text|What does the player read when it is pressed?|prose?|You feel better already.|Only for a cheat that is pressed. Add what happens to it afterwards, with + Action.
+// question: feat|Which feat?|feat?||Only for a cheat that switches a feat.
+// question: cost|What does it take off the score?|number|0|0: nothing.
+// question: who|Who may use it?|choice:everyone,supporters of the game|everyone|Supporters sign in with Patreon. That is set up on the page of the game's own pack.
+== cheat {{id}}
+name: {{name}}
+{{description_lines}}
+tab: {{tab}}
+{{cheat_lines}}

@@ -184,6 +184,7 @@ static func story_name(story: Dictionary) -> String:
 	var key: String = story.get("script_field", "")
 	if key.is_empty() and story.def.type not in ["scene", "text", "menu"]: key = StoryBlocks.script_key(story)
 	if story.def.type == "menu" and not story.has("script_field"): return "Conversation"
+	if story.def.type == "cheat" and CheatForm.STORIES.has(key): return CheatForm.story_name(story.def, key)
 	return STORY_NAMES.get(key, AuthoringCatalog.INTERACTIONS.get(key, [key.capitalize()])[0])
 
 # Long stories are drawn in two steps: the blocks in view at once, the rest

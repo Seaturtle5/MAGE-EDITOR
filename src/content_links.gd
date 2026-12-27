@@ -13,7 +13,7 @@ extends RefCounted
 ## Content with a story of its own, which "-> X" and "play X" can lead to.
 const STORY_TYPES := ["scene", "menu", "event", "text", "epilogue", "captivity", "character", "creature", "item", "location"]
 ## Kinds that start by themselves: nothing has to lead to them.
-const SELF_STARTING := ["event", "hook", "ending", "scenario", "command", "help", "filter", "level", "interest", "pack", "values", "image", "region", "zone"]
+const SELF_STARTING := ["event", "hook", "ending", "scenario", "command", "help", "filter", "level", "interest", "pack", "values", "image", "region", "zone", "cheat", "cheat_tab", "cheat_rules"]
 ## Kinds a bare word never means (`player.hp` does not point at the saved values named "player").
 const NEVER_MEANT := ["values", "pack", "file"]
 

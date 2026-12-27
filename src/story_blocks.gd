@@ -22,6 +22,12 @@ static func contexts(row: Dictionary, inside_fight: bool = false) -> Array:
 
 static func script_key(row: Dictionary) -> String:
 	if row.has("script_field"): return row.script_field
+	if row.def.type == "cheat":
+		# What adds to a cheat does not say what kind it is: the story it has is the one meant.
+		if row.def.mode == "extend":
+			for field: String in ["turn on", "turn off", "play"]:
+				if row.def.fields.has(field): return field
+		return CheatForm.stories(CheatForm.kind_of(row.def))[0][0]
 	return {"menu": "intro", "event": "play", "character": "talk", "creature": "encounter", "item": "use", "location": "enter", "ending": "play", "hook": "do", "scenario": "intro"}.get(row.def.type, "")
 
 static func children(entries: Array[Dictionary], key: String) -> Array[Dictionary]:

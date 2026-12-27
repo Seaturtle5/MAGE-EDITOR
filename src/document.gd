@@ -314,6 +314,24 @@ func remove_simple_field(definition: FscParser.Definition, name: String) -> Stri
 	return ""
 
 
+## Takes a field out together with its indented lines. One that holds an author's notes stays.
+func remove_field(definition: FscParser.Definition, name: String) -> String:
+	if not writable: return "Reference packs are read-only."
+	var field: FscParser.Field = definition.fields.get(name)
+	if field == null: return ""
+	var last: int = field.line
+	for child: FscParser.Line in field.children:
+		if not child.is_blank(): last = child.number
+	var all := lines()
+	for index in range(field.line, last):
+		if all[index].strip_edges().begins_with("//"): return "“%s” holds notes of its author. Edit it in Source to keep them." % name.capitalize()
+	var starts := offsets()
+	var begin: int = starts[field.line - 1]
+	var end: int = starts[last] if last < starts.size() else text.length()
+	change(text.left(begin) + text.substr(end))
+	return ""
+
+
 func save() -> String:
 	if not writable:
 		return "Reference packs are read-only."

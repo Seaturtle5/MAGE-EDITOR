@@ -28,7 +28,8 @@ const SWITCH_FIELDS := {
 	"form": ["sex by preference"],
 	"location": ["microwave"],
 	"command": ["debug"],
-	"hunt_rules": ["by name"]
+	"hunt_rules": ["by name"],
+	"cheat": ["permanent", "once", "debug"]
 }
 const CHOICE_FIELDS := {
 	"event": {"repeat": ["once", "until resolved", "always"]},
@@ -59,10 +60,18 @@ const NUMBER_FIELDS := {
 	"rest_rules": ["duration", "fresh below", "fresh fatigue", "exhausted recovery", "hammock fresh fatigue", "hammock recovery", "collapse at", "collapse fatigue", "collapse turns"],
 	"ending": ["priority"],
 	"form": ["libido", "scale"],
-	"infection_rules": ["modest cock length", "modest ball size", "modest cunt depth", "modest cunt tightness"]
+	"infection_rules": ["modest cock length", "modest ball size", "modest cunt depth", "modest cunt tightness"],
+	"cheat": ["order", "score", "score when off"],
+	"cheat_tab": ["order"]
 }
 ## What a pack's own page shows first, in this order.
 const PACK_FIELDS := ["name", "version", "authors", "title", "subtitle", "about", "icon", "logo", "background"]
+## The same for other kinds whose first page shows some fields whether they are set yet or not.
+const FIRST_FIELDS := {"pack": PACK_FIELDS, "cheat": ["name", "description", "tab"], "cheat_tab": ["name", "description", "order"], "cheat_rules": ["title", "intro", "when"]}
+## Fields with a page of their own, left out of the settings: who may have something, and
+## the game's sign-in for supporters; what a cheat does and what it asks.
+const LOCK_FIELDS := ["needs", "needs text", "patreon service", "patreon key", "patreon page", "dev code"]
+const CHEAT_FIELDS := ["feat", "flag", "switch", "on when", "number", "range", "permanent", "once", "used text", "usable when", "not usable text", "score", "score when off", "button"]
 ## Plain names for fields whose own name is the format's word, by type, with
 ## a sentence on what the field is for where that helps.
 const CAPTIONS := {
@@ -80,6 +89,33 @@ const CAPTIONS := {
 		"art": ["How its pictures count"],
 		"loading": ["Picture shown while the game loads"],
 		"loading frames": ["Frames in that picture, side by side"],
+		"patreon service": ["The sign-in service's address", "The web address (https://…) of the game's own sign-in service. With it and the key below, the game's menus get a Supporters entry where a player signs in with Patreon."],
+		"patreon key": ["The service's key", "The one long line the service's own page shows. The game checks every sign-in against it. It is no secret."],
+		"patreon page": ["Where a player becomes a supporter", "The web address of the game's page on Patreon, opened from the Supporters window."],
+		"dev code": ["The makers' code", "Closes the Debug tools and supporters' content of a built game, except to those who know the code. The pack keeps only a line made from it, from which it cannot be read back."],
+		"needs": ["Who may have what is in this pack"],
+		"needs text": ["What a locked thing says", "The reason the player reads. Empty: “This is locked.”, or “For supporters on Patreon.”"],
+	},
+	"cheat": {
+		"tab": ["Tab", "Where it stands in the Cheats window. Pick a tab or type a new name; cheats of any pack with the same name stand together."],
+		"order": ["Place on its tab", "A whole number: lower ones stand first. Without one it stands after those that have one."],
+		"when": ["Shown only when", "Without a condition it is always in the window."],
+		"range": ["From and to", "The lowest and the highest number the player can pick. 0 to 100 when not set; either end can be a calculation."],
+		"permanent": ["Stays on", "Once it is on it cannot be turned off again."],
+		"once": ["Once in a game", "It can be used one time in each game."],
+		"used text": ["What it says once it is used up"],
+		"usable when": ["Can be used only when", "Otherwise it is shown greyed, with the reason below."],
+		"not usable text": ["What it says when it cannot be used"],
+		"button": ["The word on its button", "Such as Heal or Open. The game uses a plain word when it is not set."],
+		"score": ["What it does to the score", "A whole number: -600 takes 600 off when it is used or turned on. The player reads it beside the cheat."],
+		"score when off": ["What turning it off does to the score"],
+		"debug": ["Only with Debug tools on", "For cheats that are only meant for the game's makers."],
+	},
+	"cheat_tab": {"order": ["Place among the tabs", "A whole number: lower ones stand first."], "when": ["Shown only when"]},
+	"cheat_rules": {
+		"title": ["The window's title", "Cheats when it is not set."],
+		"intro": ["Words at the top of the window"],
+		"when": ["Cheats are offered only when", "Without a condition the window is there as soon as a pack has a cheat."],
 	},
 	"creature": {"hp": ["Health"], "damage": ["Attack damage"], "found in": ["Areas where it is met"]},
 	"character": {"lives at": ["Home"]},
@@ -125,7 +161,10 @@ const MESSAGE_FIELDS := {
 	"scavenge_rules": ["found", "failure", "only at"],
 	"sex_rules": ["virginity lost", "virginity taken", "virginity lost by others"],
 	"storage": ["stash", "stash all", "retrieve", "retrieve all", "stash everything", "retrieve everything", "kept", "in use", "empty", "pack empty"],
-	"survival_rules": ["morale normalized", "humanity loss", "rescue anticipation"]
+	"survival_rules": ["morale normalized", "humanity loss", "rescue anticipation"],
+	"cheat": ["description", "used text", "not usable text"],
+	"cheat_tab": ["description"],
+	"cheat_rules": ["intro"]
 }
 ## One word that groups or names a kind; the words other content uses are offered beside the box.
 const WORD_FIELDS := {
@@ -224,6 +263,7 @@ func show_definition(value: PackWorkspace, selected: Dictionary, draw: bool = tr
 		property_query = ""
 		property_category = "All"
 		item_options_open = false
+		cheat_wanted = ""
 		show_all = false
 		selection_key = identity
 	row = selected
@@ -266,12 +306,14 @@ func _refresh() -> void:
 	if d.type == "item": sections.append_array([{"key": "use", "title": "Use & reactions"}, {"key": "gear", "title": "Wearing & fighting"}])
 	if d.type == "form": sections.append({"key": "body", "title": "Body"})
 	if d.type == "character": sections.append({"key": "body", "title": "Body & stats"})
+	if d.type == "cheat": sections.append({"key": "does", "title": "What it does"})
+	if LockRow.has_lock(d.type): sections.append({"key": "lock", "title": "Supporters & locks" if d.type == "pack" else "Who it is for"})
 	sections.append_array([{"key": "stories", "title": "Stories"}, {"key": "settings", "title": "Settings"}, {"key": "properties", "title": "Properties"}])
 	layout.set_sections(sections, section)
 	_build_summary()
-	var titles := {"overview": "The essentials", "gear": "Wearing it and fighting with it", "body": "The body", "when": "When does it happen?", "conditions": "What needs to be true?", "stories": "Write what happens", "settings": "Other settings", "properties": "What can this content do?", "use": "When the player uses this item", "bonuses": "What changes while this is active?"}
+	var titles := {"overview": "The essentials", "gear": "Wearing it and fighting with it", "body": "The body", "when": "When does it happen?", "conditions": "What needs to be true?", "stories": "Write what happens", "settings": "Other settings", "properties": "What can this content do?", "use": "When the player uses this item", "bonuses": "What changes while this is active?", "does": "What does this cheat do?", "lock": "Supporters and locks" if d.type == "pack" else "Who is it for?"}
 	body.add_child(AuthoringLayout.label(titles.get(section, "Details"), 24))
-	var hints := {"overview": "Start with the basics, then choose a section above.", "gear": "Dimmed settings are not written: the game uses what they show. Change one to set it; × takes it out again.", "body": "Dimmed settings are not written: the game uses what they show. Change one to set it; × takes it out again.", "when": "Choose how the player finds this event and where it can happen.", "conditions": "Choose requirements and how often this event can run.", "stories": "Choose an interaction to write. Existing passages stay connected to this content.", "settings": "Adjust the settings already used by this content.", "properties": "Browse every available property, including ones already in use. Choose one to see what it does.", "use": "Write the use story, choose reactions and decide whether the item is used up."}
+	var hints := {"overview": "Start with the basics, then choose a section above.", "gear": "Dimmed settings are not written: the game uses what they show. Change one to set it; × takes it out again.", "body": "Dimmed settings are not written: the game uses what they show. Change one to set it; × takes it out again.", "when": "Choose how the player finds this event and where it can happen.", "conditions": "Choose requirements and how often this event can run.", "stories": "Choose an interaction to write. Existing passages stay connected to this content.", "settings": "Adjust the settings already used by this content.", "properties": "Browse every available property, including ones already in use. Choose one to see what it does.", "use": "Write the use story, choose reactions and decide whether the item is used up.", "does": "Choose what it is, then what it asks for and what it costs."}
 	_event_note(hints.get(section, ""))
 	var basics: Array[String] = []
 	var settings: Array[String] = []
@@ -283,9 +325,9 @@ func _refresh() -> void:
 		if schema.has(key) and (d.fields.has(key) or key in ["name", "description"]): basics.append(key)
 	# A pack's own page is where a game gets its face: its name, version and makers, and
 	# what the game shows of itself, are there whether they are set yet or not.
-	if d.type == "pack": basics.assign(PACK_FIELDS.filter(func(key: String) -> bool: return schema.has(key)))
+	if FIRST_FIELDS.has(d.type): basics.assign(FIRST_FIELDS[d.type].filter(func(key: String) -> bool: return schema.has(key)))
 	for key: String in keys:
-		if schema[key] in ["script", "menu"] or key in basics: continue
+		if schema[key] in ["script", "menu"] or key in basics or key in LOCK_FIELDS or (d.type == "cheat" and key in CHEAT_FIELDS): continue
 		if d.type == "event" and key in ["found by", "repeat", "requires", "chance", "cooldown", "priority"]: continue
 		if d.fields.has(key): settings.append(key)
 		else: optional.append(key)
@@ -304,6 +346,11 @@ func _refresh() -> void:
 				destinations.push_front(["Body & stats", "The character's body, numbers and standing with the player.", "body"])
 			if d.type == "event":
 				destinations.push_front(["When & where", EventTriggers.describe(workspace, row.doc.field_value(d, "found by")), "when"])
+			if d.type == "cheat":
+				destinations.push_front(["What it does", CheatForm.KINDS[CheatForm.index_of(CheatForm.kind_of(CheatForm.whole(workspace, row)))][1] + ".", "does"])
+			if LockRow.has_lock(d.type):
+				destinations.append(["Supporters & locks", "Sign-in with Patreon, the makers' code, and a lock on the whole pack.", "lock"] if d.type == "pack"
+					else ["Who it is for", LockRow.summary(workspace, row), "lock"])
 			for entry: Array in destinations:
 				var card := AuthoringLayout.choice(entry[0], entry[1])
 				card.pressed.connect(go_to_section.bind(entry[2]))
@@ -316,6 +363,8 @@ func _refresh() -> void:
 		"properties": _add_property_catalog(schema)
 		"use": _add_item_use()
 		"bonuses": _add_bonus_flow()
+		"does": _add_cheat_form(schema)
+		"lock": _add_lock_page(schema)
 		"gear": _add_sheets([["equipment", "Worn", "Set where it is worn to make this something the player can put on."], ["weapon", "Weapon", "Set its damage to make this something the player can fight with."]])
 		"body":
 			if d.type == "form":
@@ -590,11 +639,306 @@ func _add_item_form() -> void:
 func _clear_item_field(key: String) -> void:
 	if pending_rows: return
 	var current := _current_row()
-	if current.is_empty(): return
+	if current.is_empty() or not current.def.fields.has(key): return
 	var error: String = current.doc.remove_simple_field(current.def, key)
 	if not error.is_empty(): problem.emit(error); return
 	workspace.reindex()
 	changed.emit(_current_row())
+
+## Writes one change to this content as a labelled step, and shows it. After one that
+## was refused the page is drawn again: a list must not go on showing what was not taken.
+func _step(error: String) -> void:
+	if error.is_empty():
+		changed.emit(_current_row())
+		return
+	_refresh()
+	problem.emit(error)
+
+## Writes a field together with what it brings along (a pack it needs), as one step.
+func _write_with(key: String, value: String, label: String, brings: Callable) -> void:
+	if pending_rows:
+		problem.emit("Apply or remove the unfinished entries before editing another field.")
+		return
+	_step(workspace.transaction(label, func() -> String:
+		var current := _current_row()
+		if current.is_empty(): return "This content is no longer there."
+		if current.doc.field_value(current.def, key) != value:
+			var error: String = current.doc.set_field(current.def, key, value)
+			if not error.is_empty(): return error
+			workspace.reindex()
+		return str(brings.call())))
+
+## What a cheat does: the kind of thing it is, what that kind needs, then what it asks and costs.
+func _add_cheat_form(schema: Dictionary) -> void:
+	# What another pack adds to a cheat is part of that cheat: what it is, is read from the whole of it.
+	var d := CheatForm.whole(workspace, row)
+	var adds: bool = row.def.mode == "extend"
+	var writable: bool = row.doc.writable and not adds
+	var kind := CheatForm.kind_of(d)
+	# A kind that needs something chosen first (a feat, a value) is written once that is chosen.
+	# What it is may have changed meanwhile (an undo, the source): then what was asked for before does not count.
+	if cheat_wanted.is_empty() or not writable or cheat_was != kind: cheat_wanted = kind
+	cheat_was = kind
+	var shown := cheat_wanted
+	var choice := OptionButton.new()
+	for entry: Array in CheatForm.KINDS: choice.add_item(entry[1])
+	choice.select(CheatForm.index_of(shown))
+	choice.disabled = not writable
+	choice.item_selected.connect(func(index: int) -> void:
+		var wanted: String = CheatForm.KINDS[index][0]
+		cheat_wanted = wanted
+		if wanted in ["play", "switch"] and wanted != CheatForm.kind_of(_current_row().def): _turn_cheat(wanted, "")
+		else: _refresh())
+	body.add_child(choice)
+	_event_note(CheatForm.KINDS[CheatForm.index_of(shown)][2])
+	if adds: _event_note("This adds to a cheat made elsewhere, which says what it is. Here you can write more of its stories, and set what it does not set itself.")
+	if shown in ["feat", "flag", "number"]:
+		var held := SlotControl.make(workspace, {"name": shown, "kind": {"feat": "feat", "flag": "value.flag", "number": "value.number"}[shown], "default": "", "hidden": false, "optional": false, "cheat": true}, row.doc.field_value(d, shown))
+		held.picker.disabled = not writable
+		held.edited.connect(func() -> void:
+			if not held.value().is_empty(): _turn_cheat(shown, held.value()))
+		body.add_child(held)
+	elif shown == "on when":
+		var line := HBoxContainer.new()
+		body.add_child(line)
+		var value: String = row.doc.field_value(d, "on when")
+		var words := AuthoringLayout.label("On while: " + BlockCatalog.condition_sentence(value, workspace) if not value.is_empty() else "Not set yet.", 15, value.is_empty())
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(words)
+		var ask := Button.new()
+		ask.text = "Set the condition…" if value.is_empty() else "Change…"
+		ask.disabled = not writable
+		ask.pressed.connect(func() -> void: _ask_condition("on when", value, "The cheat is on while…", false))
+		line.add_child(ask)
+	if shown != kind:
+		_event_note("Until that is chosen the cheat stays what it was: %s." % str(CheatForm.KINDS[CheatForm.index_of(kind)][1]).to_lower())
+		return
+	if kind == "number": _add_cheat_fields(["range"], schema)
+	_add_cheat_stories(d)
+	var idle: Array = CheatForm.STORIES.keys().filter(func(field: String) -> bool: return row.def.fields.has(field) and not CheatForm.idle(d, field).is_empty())
+	if not idle.is_empty(): _event_note("Kept from before, but never played now: the story “%s”. It is on the Stories page." % "”, “".join(idle.map(func(field: String) -> String: return CheatForm.STORIES[field][0])))
+	body.add_child(HSeparator.new())
+	body.add_child(AuthoringLayout.label("When it can be used", 18))
+	var asks: Array[String] = ["usable when", "not usable text", "once", "used text"]
+	# A switch that reads the game and has no story for turning it off stays on by itself.
+	if CheatForm.is_switch(kind) and (kind != "on when" or d.fields.has("turn off")): asks.append("permanent")
+	_add_cheat_fields(asks, schema)
+	body.add_child(HSeparator.new())
+	body.add_child(AuthoringLayout.label("How it looks and what it costs", 18))
+	_add_cheat_fields(["score", "score when off", "button"], schema)
+	var left: Array = CHEAT_FIELDS.filter(func(field: String) -> bool: return row.def.fields.has(field) and not CheatForm.idle(d, field).is_empty())
+	if left.is_empty(): return
+	body.add_child(HSeparator.new())
+	body.add_child(AuthoringLayout.label("Written, but not used now", 18))
+	for field: String in left: _add_idle_field(field, CheatForm.idle(d, field))
+
+## The settings of a cheat that count as it is now. What it adds to sets some of them already: those cannot be set again.
+func _add_cheat_fields(fields: Array, schema: Dictionary) -> void:
+	var d := CheatForm.whole(workspace, row)
+	var counting: Array[String] = []
+	for field: String in fields:
+		if CheatForm.idle(d, field).is_empty() and (row.def.fields.has(field) or not d.fields.has(field)): counting.append(field)
+	_add_section("", counting, schema)
+
+## A setting that does nothing as the cheat is now: what it says, why it does not count, and a way to take it out.
+func _add_idle_field(key: String, why: String) -> void:
+	body.add_child(AuthoringLayout.label(CAPTIONS.cheat[key][0] + ": " + row.doc.field_value(row.def, key).replace("\n", " "), 14))
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	body.add_child(line)
+	var words := AuthoringLayout.label(why, 13, true)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(words)
+	var remove := Button.new()
+	remove.text = "Remove"
+	remove.disabled = not row.doc.writable
+	remove.pressed.connect(func() -> void:
+		_step(workspace.transaction("Remove “%s”" % CAPTIONS.cheat[key][0], func() -> String:
+			var current := _current_row()
+			return "This content is no longer there." if current.is_empty() else current.doc.remove_field(current.def, key))))
+	line.add_child(remove)
+
+## The stories this cheat plays, each opening on the board; with `kept` also those it has but never plays now.
+func _add_cheat_stories(d: FscParser.Definition, kept: bool = false) -> void:
+	for story: Array in CheatForm.stories(CheatForm.kind_of(d)):
+		if not CheatForm.idle(d, story[0]).is_empty(): continue
+		var written: bool = row.def.fields.has(story[0])
+		var detail := "Open its story." if written else "Nothing written yet. Start writing." if row.doc.writable else "Nothing written."
+		if story[0] == "turn off" and CheatForm.kind_of(d) == "on when" and not d.fields.has("turn off"): detail += " Without it the cheat stays on once it is on."
+		_add_cheat_story(story[0], story[1], detail, written)
+	if not kept: return
+	for field: String in CheatForm.STORIES:
+		var why := CheatForm.idle(d, field)
+		if row.def.fields.has(field) and not why.is_empty(): _add_cheat_story(field, CheatForm.STORIES[field][0], "Kept, but never played now. " + why, true)
+
+func _add_cheat_story(field: String, title: String, detail: String, written: bool) -> void:
+	var card := AuthoringLayout.choice(title, detail)
+	card.disabled = not row.doc.writable and not written
+	card.pressed.connect(func() -> void: story_requested.emit(row, field))
+	body.add_child(card)
+
+var cheat_wanted := ""
+var cheat_was := ""
+
+func _turn_cheat(kind: String, value: String) -> void:
+	var error := CheatForm.turn_into(workspace, _current_row(), kind, value)
+	cheat_wanted = ""
+	_step(error)
+
+## The tab a cheat stands on: one the packs have, or a new name.
+func _add_tab_field(value: String) -> void:
+	var tab := PickerButton.new()
+	tab.theme_type_variation = ""  # as tall as the fields around it
+	tab.placeholder = CheatSystem.GENERAL + " (no tab chosen)"
+	tab.allow_typing = true
+	tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	tab.disabled = not row.doc.writable
+	tab.options = func() -> Array: return CheatForm.tabs(workspace)
+	# The small words beside a tab are not its name: a new name must not find a tab by them.
+	tab.search_details = false
+	tab.label_for = func(name: String) -> String:
+		var declared := workspace.preview_content().typed_value("cheat_tab", name.to_lower(), "name", "")
+		return declared if not declared.is_empty() else name
+	tab.set_value(value)
+	tab.picked.connect(func(name: String) -> void:
+		var chosen := name.strip_edges()
+		if not chosen.is_empty(): _write_with("tab", chosen, "The cheat's tab", func() -> String: return workspace.require_content("cheat_tab", chosen)))
+	body.add_child(tab)
+
+## Who may have this, and on a game's own pack how its supporters sign in.
+func _add_lock_page(schema: Dictionary) -> void:
+	var d: FscParser.Definition = row.def
+	if d.type == "pack":
+		var game: bool = d.fields.has("title")
+		var set_already: bool = LOCK_FIELDS.any(func(key: String) -> bool: return key not in ["needs", "needs text"] and d.fields.has(key))
+		if game or set_already:
+			if not game: _event_note("The sign-in and the makers' code count only in the game's own pack: the one with the game's title.")
+			body.add_child(AuthoringLayout.label("Supporters sign in with Patreon", 18))
+			_add_section("", Array(Supporter.FIELDS, TYPE_STRING, "", null), schema)
+			_event_note("▶ Play offers “Play as a supporter” once something is kept for supporters or the service's address is set." if Playtest.supporter_kinds(workspace).is_empty() else "To try what supporters get: ▶ Play › Play as a supporter.")
+			body.add_child(HSeparator.new())
+			body.add_child(AuthoringLayout.label("For the game's makers", 18))
+			_add_field("dev code", "text")
+		else: _event_note("Signing in with Patreon and the makers' code are set in the game's own pack: the one with the game's title.")
+		body.add_child(HSeparator.new())
+		body.add_child(AuthoringLayout.label("A lock on the whole pack", 18))
+	_add_field("needs", "text")
+	if LockRow.which(row.doc.field_value(d, "needs"), d.type) in [1, 2] or d.fields.has("needs text"): _add_field("needs text", "text")
+
+func _add_needs_field(value: String) -> void:
+	var lock := LockRow.new()
+	lock.configure(workspace, row, value, row.doc.writable)
+	lock.chosen.connect(func(next: String) -> void:
+		if next in ["", LockSystem.NOTHING]: _open_lock(next)
+		else: _set_value("needs", next))
+	lock.asked.connect(func() -> void: _ask_condition("needs", value if LockRow.which(value) == 2 else "", "Open only to a player for whom…", false))
+	body.add_child(lock)
+
+## Takes a lock away, and with it the words only a locked thing says.
+func _open_lock(next: String) -> void:
+	_step(workspace.transaction("Who it is for", func() -> String:
+		for field: String in ["needs text", "needs"]:
+			var current := _current_row()
+			if current.is_empty(): return "This content is no longer there."
+			var error := ""
+			if field == "needs" and not next.is_empty(): error = current.doc.set_field(current.def, field, next)
+			else: error = current.doc.remove_field(current.def, field)
+			if not error.is_empty(): return error
+			workspace.reindex()
+		return ""))
+
+## An address or the key of the sign-in service, with the engine's word on whether it can be used.
+func _add_service_field(key: String, value: String) -> void:
+	var input := LineEdit.new()
+	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	input.text = value
+	input.placeholder_text = "Not set" if key == "patreon key" else "https://…"
+	input.editable = row.doc.writable
+	var said := AuthoringLayout.label("", 13)
+	var tell := func() -> void:
+		var typed := input.text.strip_edges()
+		var trouble := "" if typed.is_empty() else Supporter.key_problem(typed) if key == "patreon key" else Supporter.address_problem(typed, key == "patreon service")
+		said.visible = not trouble.is_empty() or (key == "patreon service" and Supporter.is_local(typed))
+		said.theme_type_variation = "ErrorLabel" if not trouble.is_empty() else "MutedLabel"
+		said.text = "Not usable: %s." % trouble if not trouble.is_empty() else "This address is on your own computer: good for trying it, but players cannot reach it."
+	input.text_changed.connect(func(_typed: String) -> void: tell.call())
+	input.focus_exited.connect(func() -> void:
+		# Walking through the field changes nothing, and a page that is going away empties nothing.
+		var current := _current_row()
+		var typed := input.text.strip_edges()
+		if current.is_empty() or typed == str(current.doc.field_value(current.def, key)).strip_edges(): return
+		if not typed.is_empty(): _set_value(key, typed)
+		elif input.is_inside_tree(): _clear_item_field(key))
+	input.text_submitted.connect(func(_typed: String) -> void: input.release_focus())
+	body.add_child(input)
+	body.add_child(said)
+	tell.call()
+
+var code_dialog: ConfirmationDialog
+var code_input: LineEdit
+var code_error: Label
+
+## The makers' code: only the line made from it is ever written; the code itself is not kept or shown.
+func _add_code_field(value: String) -> void:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	body.add_child(line)
+	var trouble := DevCode.line_problem(value) if not value.is_empty() else ""
+	var words := AuthoringLayout.label("No code: a built game's Debug tools are open to every player." if value.is_empty() else "A code is set." if trouble.is_empty() else "Not usable: %s." % trouble, 15, value.is_empty())
+	if not trouble.is_empty(): words.theme_type_variation = "ErrorLabel"
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(words)
+	var make := Button.new()
+	make.text = "Choose a code…" if value.is_empty() else "Choose another…"
+	make.disabled = not row.doc.writable
+	make.pressed.connect(_ask_code)
+	line.add_child(make)
+	if not value.is_empty():
+		var clear := Button.new()
+		clear.text = "Remove"
+		clear.disabled = not row.doc.writable
+		clear.pressed.connect(func() -> void: _clear_item_field("dev code"))
+		line.add_child(clear)
+
+func _ask_code() -> void:
+	if code_dialog == null:
+		code_dialog = ConfirmationDialog.new()
+		code_dialog.title = "The makers' code"
+		code_dialog.ok_button_text = "Use this code"
+		code_dialog.dialog_hide_on_ok = false
+		var box := VBoxContainer.new()
+		box.custom_minimum_size.x = 460
+		code_dialog.add_child(box)
+		box.add_child(AuthoringLayout.label("Type a word or a phrase of at least %d letters. Capitals make no difference." % DevCode.SHORTEST, 15))
+		code_input = LineEdit.new()
+		code_input.secret = true
+		code_input.placeholder_text = "The code"
+		code_input.text_submitted.connect(func(_typed: String) -> void: _use_code())
+		box.add_child(code_input)
+		var see := CheckBox.new()
+		see.text = "Show what I type"
+		see.toggled.connect(func(on: bool) -> void: code_input.secret = not on)
+		box.add_child(see)
+		box.add_child(AuthoringLayout.label("Write it down somewhere safe: the pack keeps only a line made from it, so nobody can look it up here afterwards. Give it only to those who make the game.", 13, true))
+		code_error = AuthoringLayout.label("", 14)
+		code_error.theme_type_variation = "ErrorLabel"
+		box.add_child(code_error)
+		code_dialog.confirmed.connect(_use_code)
+		code_dialog.canceled.connect(func() -> void: code_input.text = "")
+		add_child(code_dialog)
+	code_input.text = ""
+	code_error.text = ""
+	AuthoringLayout.popup(code_dialog, Vector2i(520, 270))
+	code_input.grab_focus.call_deferred()
+
+func _use_code() -> void:
+	var trouble := DevCode.code_problem(code_input.text)
+	code_error.text = trouble
+	if not trouble.is_empty(): return
+	var made := DevCode.make(code_input.text)
+	code_input.text = ""
+	code_dialog.hide()
+	_set_value("dev code", made)
 
 func _build_summary() -> void:
 	var sheet := layout.sheet
@@ -637,6 +981,9 @@ func _build_summary() -> void:
 	if row.doc.dirty(): sheet.add_child(AuthoringLayout.label("● Not saved yet: Save, at the top, keeps your changes.", 13, true))
 
 func _add_story_cards(schema: Dictionary) -> void:
+	if row.def.type == "cheat":
+		_add_cheat_stories(CheatForm.whole(workspace, row), true)
+		return
 	if row.def.type in ["scene", "text", "menu"]:
 		var button := AuthoringLayout.choice("Open story board", "Write passages, add responses and connect the next story.")
 		button.pressed.connect(func() -> void: story_requested.emit(row, "@body"))
@@ -748,6 +1095,7 @@ func _add_field(key: String, kind: String) -> void:
 	caption.text = {"play": "Story", "requires": "Only if", "repeat": "Can happen", "chance": "Arrival chance (%)", "cooldown": "Arrival cooldown (turns)", "priority": "Priority (lower first)"}.get(key, _caption(key)) if d.type == "event" else _caption(key)
 	if d.type == "item": caption.text = AuthoringCatalog.property(d.type, key, kind).title
 	var plain: Array = CAPTIONS.get(d.type, {}).get(key, [])
+	if plain.is_empty() and key in ["needs", "needs text"]: plain = CAPTIONS.pack[key] if key == "needs text" else ["Open to"]
 	if not plain.is_empty(): caption.text = plain[0]
 	# One of the game's own lines in the rules: named by when it is said, with a word on that.
 	var said: Array = AuthoringCatalog.RULE_WORDS.get(d.type, {}).get(key, [])
@@ -774,6 +1122,18 @@ func _add_field(key: String, kind: String) -> void:
 			else: _clear_item_field(key))
 		body.add_child(skip)
 		return
+	if key == "needs" and LockRow.has_lock(d.type) and (field == null or field.children.is_empty()):
+		_add_needs_field(value)
+		return
+	if d.type == "pack" and key in Supporter.FIELDS and (field == null or field.children.is_empty()):
+		_add_service_field(key, value)
+		return
+	if d.type == "pack" and key == "dev code" and (field == null or field.children.is_empty()):
+		_add_code_field(value)
+		return
+	if d.type == "cheat" and key == "tab" and (field == null or field.children.is_empty()):
+		_add_tab_field(value)
+		return
 	if is_condition_field(d.type, key) and (field == null or field.children.is_empty()) and (value.is_empty() or not Condition.compile(value).has("error")):
 		_add_condition_field(key, value)
 		return
@@ -783,6 +1143,7 @@ func _add_field(key: String, kind: String) -> void:
 	if d.type == "quest" and key == "done at":
 		# The stage that finishes the quest, chosen from its own stages.
 		var stage := PickerButton.new()
+		stage.theme_type_variation = ""  # as tall as the fields around it
 		stage.placeholder = "Choose the stage that finishes the quest…"
 		stage.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		stage.disabled = not doc.writable
@@ -1025,7 +1386,7 @@ func _add_field(key: String, kind: String) -> void:
 	if kind in ["fields", "values", "stages", "effects"]:
 		_add_rows(key, kind)
 		return
-	if (field != null and not field.children.is_empty()) or (kind == "text" and key in ["description", "about"]) or key in MESSAGE_FIELDS.get(d.type, []):
+	if (field != null and not field.children.is_empty()) or (kind == "text" and key in ["description", "about"]) or key == "needs text" or key in MESSAGE_FIELDS.get(d.type, []):
 		var long_text := TextEdit.new()
 		long_text.custom_minimum_size.y = 85
 		long_text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -1033,7 +1394,7 @@ func _add_field(key: String, kind: String) -> void:
 		long_text.editable = doc.writable and (field == null or not _field_has_comments(doc, field))
 		long_text.focus_exited.connect(_save_text.bind(key, long_text))
 		body.add_child(long_text)
-		_add_writing_button(key, long_text, key in MESSAGE_FIELDS.get(d.type, []))
+		_add_writing_button(key, long_text, key == "needs text" or key in MESSAGE_FIELDS.get(d.type, []))
 		return
 	if REFERENCES.has(key) and kind in ["text", "list"] and (field == null or field.children.is_empty()) and RegEx.create_from_string("^[a-z0-9_.-]+(, ?[a-z0-9_.-]+)*$|^$").search(value) != null:
 		_add_reference_field(key, kind == "list", value)
@@ -1273,10 +1634,8 @@ func _ask_condition(key: String, value: String, heading: String, may_be_empty: b
 		add_child(condition_editor)
 		condition_editor.applied.connect(func(text: String) -> void:
 			if text.is_empty(): _clear_item_field(condition_key)
-			else:
-				_set_value(condition_key, text)
-				var current := _current_row()
-				if not current.is_empty(): workspace.require_condition(Condition.compile(text)))
+			elif condition_key == "on when" and row.def.type == "cheat": _turn_cheat("on when", text)
+			else: _write_with(condition_key, text, "Condition", func() -> String: return workspace.require_condition(Condition.compile(text))))
 	condition_key = key
 	condition_editor.open(workspace, value, StoryBlocks.contexts(row), row.def.id if row.def.type == "event" else "", heading, may_be_empty)
 
@@ -1716,6 +2075,7 @@ func _add_rows(key: String, kind: String) -> void:
 	var doc: PackDocument = row.doc
 	var field: FscParser.Field = d.fields.get(key)
 	var entries: Array[Dictionary] = []
+	var lead: Array = []  # empty lines before the first entry
 	if field != null:
 		if kind == "bonuses" and not field.value.is_empty():
 			_event_note("This section has inline rules and is preserved unchanged.")
@@ -1726,7 +2086,14 @@ func _add_rows(key: String, kind: String) -> void:
 			body.add_child(note)
 			return
 		for child: FscParser.Line in field.children:
+			# Every line is kept as it stands, so that what is not changed here is written back as it was.
+			var raw: String = doc.lines()[child.number - 1].trim_suffix("\r")
 			if child.is_blank():
+				(entries[-1].raw if not entries.is_empty() else lead).append(raw)
+				continue
+			if child.indent > 4 and kind == "values" and not entries.is_empty():
+				# What a value says of itself (its change texts, its boost, its role) stands under it.
+				entries[-1].raw.append(raw)
 				continue
 			if child.indent != 4:
 				var note := Label.new()
@@ -1740,13 +2107,19 @@ func _add_rows(key: String, kind: String) -> void:
 				body.add_child(note)
 				return
 			if kind == "bonuses":
-				entries.append({"name": "", "value": child.text})
+				entries.append({"name": "", "value": child.text, "raw": [raw]})
 				continue
-			entries.append({"name": child.text.left(separator).strip_edges() if separator >= 0 else child.text, "value": child.text.substr(separator + 1).strip_edges() if separator >= 0 else ""})
+			entries.append({"name": child.text.left(separator).strip_edges() if separator >= 0 else child.text, "value": child.text.substr(separator + 1).strip_edges() if separator >= 0 else "", "raw": [raw]})
+	# Empty lines at the end part this section from what follows: they stay there.
+	var tail: Array = []
+	while not entries.is_empty() and str(entries[-1].raw[-1]).strip_edges().is_empty(): tail.push_front(entries[-1].raw.pop_back())
 	if kind == "values":
 		_event_note("These values belong to %s. Flags remember yes/no; numbers count; states track progress. Stories can check and change them after you apply. Changing a name can break existing stories and saves." % d.id)
 	var list := VBoxContainer.new()
 	list.set_meta("source", doc.text)
+	list.set_meta("lead", lead)
+	list.set_meta("tail", tail)
+	list.set_meta("indent", _indent_of(entries[0].raw[0]) if not entries.is_empty() else "    ")
 	body.add_child(list)
 	var error_label := AuthoringLayout.label("", 14)
 	error_label.theme_type_variation = "ErrorLabel"
@@ -1754,7 +2127,7 @@ func _add_rows(key: String, kind: String) -> void:
 	(layout.sheet if kind in ["values", "bonuses"] else body).add_child(error_label)
 	list.set_meta("error_label", error_label)
 	for entry: Dictionary in entries:
-		_add_row_controls(list, entry.name, entry.value, doc.writable, kind, key)
+		_add_row_controls(list, entry.name, entry.value, doc.writable, kind, key, entry.raw)
 	if doc.writable:
 		var buttons: BoxContainer = VBoxContainer.new() if kind in ["values", "bonuses"] else HBoxContainer.new()
 		var add := Button.new()
@@ -1776,10 +2149,16 @@ func _add_rows(key: String, kind: String) -> void:
 		buttons.add_child(discard)
 		(layout.sheet if kind in ["values", "bonuses"] else body).add_child(buttons)
 
-func _add_row_controls(parent: VBoxContainer, name: String, value: String, writable: bool, kind: String, section: String) -> void:
+## The empty space a line begins with.
+static func _indent_of(line: String) -> String:
+	return line.left(line.length() - line.lstrip(" \t").length())
+
+## `raw`: the entry's lines as they stand in the file, its own first; none for a new entry.
+func _add_row_controls(parent: VBoxContainer, name: String, value: String, writable: bool, kind: String, section: String, raw: Array = []) -> void:
 	if kind == "bonuses":
 		var entry := AttributeBonusRow.new()
 		entry.configure(value, writable)
+		entry.set_meta("raw", raw)
 		entry.edited.connect(_mark_rows.bind(section))
 		if writable:
 			var remove := Button.new()
@@ -1790,7 +2169,10 @@ func _add_row_controls(parent: VBoxContainer, name: String, value: String, writa
 		return
 	if kind == "values":
 		var entry := SavedValueRow.new()
-		entry.configure(name, value, writable)
+		# The lines under it, without the entry's own indent.
+		var base := _indent_of(raw[0]) if not raw.is_empty() else ""
+		entry.configure(name, value, writable, raw.slice(1).map(func(line: String) -> String: return line.trim_prefix(base) if not line.strip_edges().is_empty() else line))
+		entry.set_meta("raw", raw)
 		entry.edited.connect(_mark_rows.bind(section))
 		if writable:
 			var remove := Button.new()
@@ -1800,6 +2182,7 @@ func _add_row_controls(parent: VBoxContainer, name: String, value: String, writa
 		parent.add_child(entry)
 		return
 	var line := HBoxContainer.new()
+	line.set_meta("raw", raw)
 	var name_input := LineEdit.new()
 	name_input.text = name
 	name_input.placeholder_text = "Name"
@@ -1844,6 +2227,40 @@ func _rows_error(list: VBoxContainer, message: String) -> void:
 	else:
 		problem.emit(message)
 
+## An entry's own line: as it stands in the file when it says the same, else written anew.
+static func _row_line(entry: Node, text: String, indent: String) -> String:
+	var raw: Array = entry.get_meta("raw", [])
+	if raw.is_empty(): return indent + text
+	var before := str(raw[0]).strip_edges()
+	var at := before.find(":")
+	var same := before == text or (at >= 0 and before.left(at).strip_edges() + ": " + before.substr(at + 1).strip_edges() == text)
+	return raw[0] if same else _indent_of(raw[0]) + text
+
+## The empty lines after an entry.
+static func _blank_lines(entry: Node) -> Array:
+	return (entry.get_meta("raw", []) as Array).slice(1)
+
+## Writes the lines of a section, the ones it has already in their own place.
+func _write_rows(key: String, lines: Array) -> bool:
+	var current := _current_row()
+	if current.is_empty() or not current.doc.writable: return false
+	var doc: PackDocument = current.doc
+	var field: FscParser.Field = current.def.fields.get(key)
+	if field == null or field.children.is_empty():
+		# Nothing is there yet: its lines are written four spaces in, as the editor writes everything.
+		return _set_value(key, "\n".join(lines.map(func(line: String) -> String: return line.trim_prefix("    "))), true)
+	var windows := "\r\n" in doc.text
+	var last: int = field.children[-1].number
+	var starts := doc.offsets()
+	var end: int = starts[last] if last < starts.size() else doc.text.length()
+	var written := "\n".join(lines.map(func(line: String) -> String: return line + "\r" if windows else line))
+	if end < doc.text.length() or doc.text.ends_with("\n"): written += "\n" if not lines.is_empty() else ""
+	else: written = written.trim_suffix("\r")
+	doc.change(doc.text.left(starts[field.line]) + written + doc.text.substr(end))
+	workspace.reindex()
+	changed.emit(_current_row())
+	return true
+
 func _save_rows(key: String, kind: String, list: VBoxContainer) -> void:
 	if list.has_meta("error_label"):
 		(list.get_meta("error_label") as Label).hide()
@@ -1852,6 +2269,7 @@ func _save_rows(key: String, kind: String, list: VBoxContainer) -> void:
 		return
 	var lines: Array[String] = []
 	var names := {}
+	var indent: String = list.get_meta("indent", "    ")
 	for child: Node in list.get_children():
 		if child.is_queued_for_deletion():
 			continue
@@ -1860,7 +2278,8 @@ func _save_rows(key: String, kind: String, list: VBoxContainer) -> void:
 			if bonus.has("error"):
 				_rows_error(list, bonus.error)
 				return
-			lines.append(bonus.spec)
+			lines.append(_row_line(child, bonus.spec, indent))
+			lines.append_array(_blank_lines(child))
 			continue
 		var name := (child.get_child(0) as LineEdit).text.strip_edges()
 		var value := ""
@@ -1886,12 +2305,15 @@ func _save_rows(key: String, kind: String, list: VBoxContainer) -> void:
 			_rows_error(list, "Each entry needs a different name: " + name)
 			return
 		names[name] = true
-		lines.append(name if kind == "stages" and value.is_empty() else name + ": " + value)
+		lines.append(_row_line(child, name if kind == "stages" and value.is_empty() else name + ": " + value, indent))
+		if kind == "values":
+			for under: String in (child as SavedValueRow).more_lines(): lines.append(indent + under if not under.strip_edges().is_empty() else under)
+		else: lines.append_array(_blank_lines(child))
 	applying_rows = true
 	var was_pending := pending_sections.has(key)
 	pending_sections.erase(key)
 	pending_rows = not pending_sections.is_empty()
-	var saved := _set_value(key, "\n".join(lines), true)
+	var saved := _write_rows(key, list.get_meta("lead", []) + lines + list.get_meta("tail", []))
 	applying_rows = false
 	if not saved and was_pending:
 		_mark_rows(key)

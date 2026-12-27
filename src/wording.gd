@@ -1,11 +1,11 @@
 class_name Wording
 extends RefCounted
 
-const NAMES := {"scene": "story", "menu": "conversation", "choice": "response", "flag": "something to remember", "number": "counter", "states": "stages / moods", "location": "place", "zone": "area", "image": "picture", "resolve": "finish this event", "outcome": "result", "infect": "mutate toward"}
+const NAMES := {"scene": "story", "menu": "conversation", "choice": "response", "flag": "something to remember", "number": "counter", "states": "stages / moods", "location": "place", "zone": "area", "image": "picture", "resolve": "finish this event", "outcome": "result", "infect": "mutate toward", "cheat_tab": "cheat tab", "cheat_rules": "cheats window"}
 const SYMBOLS := {"character": "◉", "item": "▣", "location": "⌖", "scene": "☏", "menu": "☏", "event": "ϟ", "quest": "⚑", "values": "#", "image": "▧", "creature": "♞", "form": "♞"}
 
-const PLURALS := {"character": "Characters", "item": "Items", "location": "Places", "scene": "Stories", "menu": "Conversations", "text": "Text snippets", "event": "Events", "quest": "Quests", "values": "Saved values", "image": "Pictures", "creature": "Creatures", "form": "Body forms", "zone": "Areas", "region": "Regions", "door": "Doors", "condition": "Conditions", "feat": "Feats", "ending": "Endings", "scenario": "Starting points", "pack": "Pack", "hook": "Hooks", "shop": "Shops", "meter": "Meters", "tag": "Tags", "filter": "Content filters", "level": "Content levels"}
-const ORDER := ["character", "creature", "form", "item", "location", "zone", "region", "door", "scene", "menu", "event", "quest", "ending", "scenario", "shop", "values", "condition", "feat", "image"]
+const PLURALS := {"character": "Characters", "item": "Items", "location": "Places", "scene": "Stories", "menu": "Conversations", "text": "Text snippets", "event": "Events", "quest": "Quests", "values": "Saved values", "image": "Pictures", "creature": "Creatures", "form": "Body forms", "zone": "Areas", "region": "Regions", "door": "Doors", "condition": "Conditions", "feat": "Feats", "ending": "Endings", "scenario": "Starting points", "pack": "Pack", "hook": "Hooks", "shop": "Shops", "meter": "Meters", "tag": "Tags", "filter": "Content filters", "level": "Content levels", "cheat": "Cheats", "cheat_tab": "Cheat tabs", "cheat_rules": "Cheats window"}
+const ORDER := ["character", "creature", "form", "item", "location", "zone", "region", "door", "scene", "menu", "event", "quest", "ending", "scenario", "shop", "values", "condition", "feat", "cheat", "cheat_tab", "cheat_rules", "image"]
 
 ## What each kind of content is, in a sentence or two, for an author who has never seen one.
 const ABOUT := {
@@ -28,6 +28,9 @@ const ABOUT := {
 	"values": "What the game remembers: flags, counters and moods that stories set and later check.",
 	"condition": "A state that lasts a while: rested, drunk, burning. It can change numbers while it lasts and do something every turn, or every round of a fight.",
 	"feat": "Something the player has from then on: a perk, a talent, a power. Stories check for it, and it can add its own buttons to fights.",
+	"cheat": "Something in the game's Cheats window: a switch, a number or a button that makes the game easier or stranger. Each stands on a tab, can cost score, and can be kept for supporters.",
+	"cheat_tab": "A tab of the Cheats window: its name, its place among the others and who may use what is on it. A cheat can also name a tab that has no page of its own.",
+	"cheat_rules": "The Cheats window itself: its title, the words at its top and who may use it. A game has one.",
 	"image": "A picture, with the artist who made it.",
 	"hook": "Something that happens at a moment of the game (every turn, at the player's turn in a fight), wherever the player is.",
 	"meter": "A gauge with stages, such as drunkenness. Each stage is a condition.",
@@ -49,6 +52,8 @@ const REACHED := {
 	"shop": "Name who runs it on its Details page; talking to them can open it.",
 	"condition": "Apply it from a story or an item's use (+ Action, then “Apply … for …”), or in a fight put it on the enemy.",
 	"feat": "Give it in a story (+ Action, then “The player gains the feat …”), or let the player choose it when they gain a level.",
+	"cheat": "It is in the game's Cheats window (the menu, or F2) as soon as the pack is loaded.",
+	"cheat_tab": "Name it on a cheat's Details page, as its tab.",
 	"door": "Put it between two places on the Map.",
 	"meter": "Raise it from a story or an item's use (+ Action, then “The meter … goes up by …”).",
 	"tag": "Add it to the tags of some content on its Details page.",
