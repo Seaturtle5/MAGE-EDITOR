@@ -263,6 +263,7 @@ const ACTIONS := [
 	["fight:end", "Fights", "End the fight with no winner", "end fight", "end stop abort fight no winner", "fight", "The fight stops at once: no experience, loot or infection. The fight's \"ended\" part plays, else its \"fled\" part."],
 	["fight:no_second", "Fights", "The second fight does not come", "no second fight", "second fight cancel another"],
 	["fight:cancel_blow", "Fights", "This turn's blow does no damage", "cancel blow", "cancel blow damage block miss", "fight"],
+	["fight:flee", "Fights", "This escape attempt {result} (no roll)", "flee {result:succeeds|fails}", "flee escape run away succeeds fails certain", "fight", "For the combat rules' part before an escape attempt. The usual words are not said, so say what happens."],
 	["fight:counts_as", "Fights", "This fight counts as {result}", "this fight counts as {result:won by fighting|won by seduction|lost by injury|lost by lust|lost by submitting}", "fight result counts won lost outcome", "fight"],
 	["fight:becomes", "Fights", "The enemy becomes {creature} (a second stage)", "enemy becomes {creature:creature}", "enemy becomes second stage transform boss phase", "fight"],
 	["fight:tag.creature", "Creatures", "{creature} {how} the tags {tags}", "creature {creature:creature} tag {how:@tag_how} {tags:ids.tag}", "creature tag add remove label"],
